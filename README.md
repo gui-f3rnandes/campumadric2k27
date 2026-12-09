@@ -1,2 +1,38 @@
-# campumadric2k27
-Site oficial do Camp Umadric 2027. Destinado à divulgação de informações, cadastro de participantes e pagamento.
+# Retiro de Jovens 2027
+
+Etapa 1: site visual e informativo (React + Vite + Tailwind CSS v4).
+
+## Rodar no seu computador
+```bash
+npm install
+npm run dev
+```
+Abra o endereço que aparecer no terminal (normalmente http://localhost:5173).
+
+## Editar o conteúdo
+Tema, datas, local, valor, programação, passos e FAQ ficam no topo de `src/App.jsx`.
+
+## Publicar
+1. Crie um repositório no GitHub e envie esta pasta (`git init`, `git add .`, `git commit`, `git push`).
+2. Na Vercel: Add New > Project > escolha o repositório. Ela detecta o Vite sozinha.
+
+## Próximas etapas
+2. Banco de dados e login com Google (Supabase)
+3. Cadastro dos inscritos
+4. Pagamentos com Mercado Pago (funções no servidor da Vercel, em `/api`)
+5. Painel dos administradores
+6. Lembretes por e-mail e WhatsApp
+
+Importante: o token secreto do Mercado Pago nunca vai no código do site. Ele fica só nas variáveis de ambiente da Vercel.
+
+## Etapa 2: login e cadastro (Supabase)
+1. No Supabase, abra SQL Editor > New query, cole `supabase/01_banco.sql` e clique em Run.
+2. O arquivo `.env.local` já tem a URL e a chave pública. Na Vercel, cadastre as mesmas duas variáveis (Settings > Environment Variables).
+3. Rode `npm install` e `npm run dev`. O botão "Entrar com Google" só funciona depois de configurar o Google no Supabase.
+
+## Etapa 3: pagamentos com Asaas (Sandbox)
+1. Rode `supabase/02_asaas.sql` no SQL Editor do Supabase.
+2. Suba o projeto no GitHub e importe na Vercel.
+3. Na Vercel (Settings > Environment Variables), cadastre: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` (uma frase longa e aleatória, inventada por você). Faça um novo deploy depois.
+4. No Asaas Sandbox (Integrações > Webhooks), crie um webhook apontando para `https://SEU-SITE.vercel.app/api/webhook-asaas`, com o mesmo token, nos eventos de cobrança.
+Para ir ao ambiente real: troque `ASAAS_API_KEY` pela chave de produção e adicione `ASAAS_URL=https://api.asaas.com/v3`.
