@@ -8,7 +8,10 @@ export default function Admin({ sessao, voltar }) {
     supabase.from('inscritos')
       .select('id, nome, status, menor_de_idade, pode_pagar, autorizacao_arquivo, criado_em')
       .order('criado_em', { ascending: false })
-      .then(({ data }) => setLista(data ?? []))
+      .then(({ data, error }) => {
+        if (error) setMsg('Erro ao carregar a lista: ' + error.message)
+        setLista(data ?? [])
+      })
   useEffect(() => { carregar() }, [])
 
   async function verDoc(caminho) {
@@ -34,6 +37,7 @@ export default function Admin({ sessao, voltar }) {
         <button onClick={voltar} className="font-bold underline">Voltar</button>
         <h1 className="mt-6 font-display text-4xl font-extrabold">Painel dos administradores</h1>
         {msg && <p role="alert" className="mt-3 font-bold text-rosa">{msg}</p>}
+        {lista !== null && lista.length === 0 && !msg && <p className="mt-6">Nenhum inscrito ainda.</p>}
         {lista === null ? <p className="mt-6">Carregando...</p> : (
           <ul className="mt-6 grid gap-3">
             {lista.map((i) => (

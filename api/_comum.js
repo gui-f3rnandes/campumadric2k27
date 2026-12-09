@@ -6,9 +6,9 @@ export const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SE
 const BASE = process.env.ASAAS_URL || 'https://api-sandbox.asaas.com/v3'
 
 // Com corpo faz POST; sem corpo faz GET
-export async function asaas(caminho, corpo) {
+export async function asaas(caminho, corpo, metodo) {
   const r = await fetch(BASE + caminho, {
-    method: corpo ? 'POST' : 'GET',
+    method: metodo ?? (corpo ? 'POST' : 'GET'),
     headers: { 'Content-Type': 'application/json', access_token: process.env.ASAAS_API_KEY, 'User-Agent': 'retiro-jovens' },
     body: corpo ? JSON.stringify(corpo) : undefined,
   })

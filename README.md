@@ -39,3 +39,6 @@ Para ir ao ambiente real: troque `ASAAS_API_KEY` pela chave de produção e adic
 
 ## Etapa 4: menores, validações e painel
 Rode `supabase/03_menores_e_validacao.sql` no SQL Editor. Depois faça o deploy.
+
+## Etapa 5: taxas repassadas ao inscrito
+Rode `supabase/04_taxas.sql`. As taxas ficam em `src/taxas.js` (promoção até a data `PROMO_ATE`, depois a tabela padrão): atualize ali se mudarem.
