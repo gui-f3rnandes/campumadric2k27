@@ -10,6 +10,7 @@ export default async function handler(req, res) {
 
     const { data: insc } = await db.from('inscritos').select('*').eq('id', user.id).maybeSingle()
     if (!insc || insc.status === 'cancelado') return res.status(403).json({ erro: 'Inscrição não encontrada.' })
+    if (!insc.pode_pagar) return res.status(403).json({ erro: 'Aguarde a liberação de um administrador.' })
 
     // Qual cobrança pagar: a informada (parcela) ou a taxa de inscrição
     const { pagamento_id } = req.body ?? {}

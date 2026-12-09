@@ -36,3 +36,6 @@ Importante: o token secreto do Mercado Pago nunca vai no código do site. Ele fi
 3. Na Vercel (Settings > Environment Variables), cadastre: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` (uma frase longa e aleatória, inventada por você). Faça um novo deploy depois.
 4. No Asaas Sandbox (Integrações > Webhooks), crie um webhook apontando para `https://SEU-SITE.vercel.app/api/webhook-asaas`, com o mesmo token, nos eventos de cobrança.
 Para ir ao ambiente real: troque `ASAAS_API_KEY` pela chave de produção e adicione `ASAAS_URL=https://api.asaas.com/v3`.
+
+## Etapa 4: menores, validações e painel
+Rode `supabase/03_menores_e_validacao.sql` no SQL Editor. Depois faça o deploy.

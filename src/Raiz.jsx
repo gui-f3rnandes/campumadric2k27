@@ -2,22 +2,32 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import App from './App.jsx'
 import Area from './Area.jsx'
+import Admin from './Admin.jsx'
+
+const HASH = { area: '#inscricao', admin: '#admin' }
+const inicial = () => (location.hash === HASH.area ? 'area' : location.hash === HASH.admin ? 'admin' : 'site')
 
 export default function Raiz() {
   const [sessao, setSessao] = useState(undefined)
-  const [naArea, setNaArea] = useState(false)
+  const [tela, setTela] = useState(inicial)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSessao(data.session)
       if (data.session && sessionStorage.getItem('abrirArea')) {
         sessionStorage.removeItem('abrirArea')
-        setNaArea(true)
+        setTela('area')
       }
     })
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSessao(s))
     return () => data.subscription.unsubscribe()
   }, [])
+
+  // Guarda a tela no endereço, para o F5 não voltar à página inicial
+  useEffect(() => {
+    if (tela === 'site' && location.hash.includes('access_token')) return
+    history.replaceState(null, '', HASH[tela] ?? location.pathname)
+  }, [tela])
 
   const entrar = () => {
     sessionStorage.setItem('abrirArea', '1')
@@ -25,10 +35,12 @@ export default function Raiz() {
   }
   const sair = async () => {
     await supabase.auth.signOut()
-    setNaArea(false)
+    setTela('site')
   }
 
   if (sessao === undefined) return null
-  if (sessao && naArea) return <Area sessao={sessao} sair={sair} voltar={() => setNaArea(false)} />
-  return <App sessao={sessao} entrar={entrar} abrirArea={() => setNaArea(true)} />
+  const t = sessao ? tela : 'site'
+  if (t === 'area') return <Area sessao={sessao} sair={sair} voltar={() => setTela('site')} abrirAdmin={() => setTela('admin')} />
+  if (t === 'admin') return <Admin sessao={sessao} voltar={() => setTela('area')} />
+  return <App sessao={sessao} entrar={entrar} abrirArea={() => setTela('area')} />
 }

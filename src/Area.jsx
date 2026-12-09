@@ -5,16 +5,19 @@ import Cadastro from './Cadastro.jsx'
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dia = (d) => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')
 
-export default function Area({ sessao, sair, voltar }) {
+export default function Area({ sessao, sair, voltar, abrirAdmin }) {
   const user = sessao.user
   const [insc, setInsc] = useState(undefined)
   const [pags, setPags] = useState([])
   const [pagando, setPagando] = useState(false)
   const [msg, setMsg] = useState('')
 
+  const [papel, setPapel] = useState(null)
   const carregar = async () => {
+    await fetch('/api/sincronizar', { method: 'POST', headers: { Authorization: `Bearer ${sessao.access_token}` } }).catch(() => {})
     const { data } = await supabase.from('inscritos').select('*').eq('id', user.id).maybeSingle()
     setInsc(data)
+    supabase.from('admins').select('papel').eq('user_id', user.id).maybeSingle().then((r) => setPapel(r.data?.papel ?? null))
     if (data) {
       const r = await supabase.from('pagamentos').select('*').eq('inscrito_id', user.id).order('tipo').order('numero')
       setPags(r.data ?? [])
@@ -51,6 +54,7 @@ export default function Area({ sessao, sair, voltar }) {
       <div className="mx-auto max-w-2xl">
         <div className="flex justify-between font-bold">
           <button onClick={voltar} className="underline">Voltar ao site</button>
+          {papel && <button onClick={abrirAdmin} className="underline">Painel dos administradores</button>}
           <button onClick={sair} className="underline">Sair</button>
         </div>
         <h1 className="mt-6 font-display text-4xl font-extrabold">Minha inscrição</h1>
@@ -64,6 +68,8 @@ export default function Area({ sessao, sair, voltar }) {
               <p className="font-display text-2xl font-bold">Olá, {insc.nome.split(' ')[0]}!</p>
               {insc.status === 'vaga_garantida' ? (
                 <p className="mt-2">Sua vaga está garantida. Abaixo estão as suas parcelas.</p>
+              ) : !insc.pode_pagar ? (
+                <p className="mt-2">Cadastro recebido. Como você é menor de idade, aguarde a liberação de um administrador, que vai conferir a autorização assinada pelos seus responsáveis. Depois disso, o botão de pagamento aparece aqui.</p>
               ) : (
                 <>
                   <p className="mt-2">Cadastro recebido. Falta pagar a taxa de inscrição de R$ 50 para garantir a sua vaga.</p>
