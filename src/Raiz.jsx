@@ -10,6 +10,7 @@ const inicial = () => (location.hash === HASH.area ? 'area' : location.hash === 
 export default function Raiz() {
   const [sessao, setSessao] = useState(undefined)
   const [tela, setTela] = useState(inicial)
+  const [papel, setPapel] = useState(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -22,6 +23,11 @@ export default function Raiz() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSessao(s))
     return () => data.subscription.unsubscribe()
   }, [])
+
+  useEffect(() => {
+    if (!sessao) return setPapel(null)
+    supabase.from('admins').select('papel').eq('user_id', sessao.user.id).maybeSingle().then((r) => setPapel(r.data?.papel ?? null))
+  }, [sessao])
 
   // Guarda a tela no endereço, para o F5 não voltar à página inicial
   useEffect(() => {
@@ -40,7 +46,7 @@ export default function Raiz() {
 
   if (sessao === undefined) return null
   const t = sessao ? tela : 'site'
-  if (t === 'area') return <Area sessao={sessao} sair={sair} voltar={() => setTela('site')} abrirAdmin={() => setTela('admin')} />
-  if (t === 'admin') return <Admin sessao={sessao} voltar={() => setTela('area')} />
-  return <App sessao={sessao} entrar={entrar} abrirArea={() => setTela('area')} />
+  if (t === 'area') return <Area sessao={sessao} sair={sair} voltar={() => setTela('site')} abrirAdmin={() => setTela('admin')} papel={papel} />
+  if (t === 'admin') return <Admin sessao={sessao} papel={papel} voltar={() => setTela('site')} />
+  return <App sessao={sessao} entrar={entrar} abrirArea={() => setTela('area')} papel={papel} abrirAdmin={() => setTela('admin')} />
 }

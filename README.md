@@ -42,3 +42,9 @@ Rode `supabase/03_menores_e_validacao.sql` no SQL Editor. Depois faça o deploy.
 
 ## Etapa 5: taxas repassadas ao inscrito
 Rode `supabase/04_taxas.sql`. As taxas ficam em `src/taxas.js` (promoção até a data `PROMO_ATE`, depois a tabela padrão): atualize ali se mudarem.
+
+## Etapa 6: autorização depois, painel financeiro
+Rode `supabase/05_autorizacao_depois.sql` e faça o deploy.
+
+## Etapa 7: pagamento integral (R$ 1.200 à vista ou parcelado no cartão)
+Rode `supabase/06_pagamento_integral.sql` e faça o deploy. Teste no Sandbox com cartão parcelado: o pagamento só é dado como feito quando todas as cobranças do parcelamento estão confirmadas.

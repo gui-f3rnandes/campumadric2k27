@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from './supabase'
 import { RETIRO } from './App.jsx'
+import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
 
 const so = (s) => s.replace(/\D/g, '')
 const cpfMask = (v) =>
@@ -37,9 +38,8 @@ function validar(f, menor, arq) {
   if (menor) {
     if (!nomeOk(f.responsavel_nome)) return 'Digite o nome completo do responsável.'
     if (!telOk(f.responsavel_telefone)) return 'Telefone do responsável inválido.'
-    if (!arq) return 'Anexe a autorização assinada pelos responsáveis.'
-    if (arq.size > 5 * 1024 * 1024) return 'A autorização deve ter no máximo 5 MB.'
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(arq.type)) return 'A autorização deve ser PDF, JPG ou PNG.'
+    if (!/^\S+@\S+\.\S+$/.test(f.responsavel_email.trim())) return 'E-mail do responsável inválido.'
+    if (arquivoErro(arq)) return arquivoErro(arq)
   }
   return ''
 }
@@ -57,7 +57,7 @@ export default function Cadastro({ user, aoSalvar }) {
   const [f, setF] = useState({
     nome: user.user_metadata?.full_name ?? '', cpf: '', telefone: '', nascimento: '',
     restricao_alimentar: '', emergencia_nome: '', emergencia_telefone: '',
-    responsavel_nome: '', responsavel_telefone: '',
+    responsavel_nome: '', responsavel_telefone: '', responsavel_email: '',
   })
   const [arq, setArq] = useState(null)
   const [aceite, setAceite] = useState(false)
@@ -73,17 +73,17 @@ export default function Cadastro({ user, aoSalvar }) {
     setErro('')
     setSalvando(true)
     let caminho = null
-    if (menor) {
-      caminho = `${user.id}/autorizacao-${Date.now()}.${arq.name.split('.').pop().toLowerCase()}`
-      const { error: e1 } = await supabase.storage.from('autorizacoes').upload(caminho, arq)
-      if (e1) { setSalvando(false); return setErro('Não foi possível enviar o documento: ' + e1.message) }
+    if (menor && arq) {
+      try { caminho = await enviarAutorizacao(user.id, arq) }
+      catch (e1) { setSalvando(false); return setErro('Não foi possível enviar o documento: ' + e1.message) }
     }
     const { error } = await supabase.from('inscritos').insert({
       ...f, id: user.id, email: user.email, nome: f.nome.trim(), cpf: so(f.cpf),
       telefone: so(f.telefone), emergencia_nome: f.emergencia_nome.trim(), emergencia_telefone: so(f.emergencia_telefone),
-      menor_de_idade: menor, autorizacao_responsavel: menor, autorizacao_arquivo: caminho,
+      menor_de_idade: menor, autorizacao_responsavel: menor && !!arq, autorizacao_arquivo: caminho,
       responsavel_nome: menor ? f.responsavel_nome.trim() : null,
       responsavel_telefone: menor ? so(f.responsavel_telefone) : null,
+      responsavel_email: menor ? f.responsavel_email.trim() : null,
     })
     setSalvando(false)
     if (error) return setErro('Não foi possível salvar: ' + error.message)
@@ -105,10 +105,12 @@ export default function Cadastro({ user, aoSalvar }) {
           <p className="font-bold">Você será menor de idade no retiro. Precisamos de um responsável e da autorização assinada. Você poderá pagar assim que um administrador conferir e liberar.</p>
           <Campo rotulo="Nome do responsável" value={f.responsavel_nome} onChange={set('responsavel_nome')} maxLength={100} />
           <Campo rotulo="Telefone do responsável" type="tel" placeholder="(19) 91234-5678" value={f.responsavel_telefone} onChange={set('responsavel_telefone', telMask)} />
-          <label className="block">
+          <Campo rotulo="E-mail do responsável" type="email" value={f.responsavel_email} onChange={set('responsavel_email')} maxLength={120} />
+          <div className="grid gap-2">
             <span className="font-bold">Autorização assinada (PDF, JPG ou PNG, até 5 MB)</span>
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setArq(e.target.files[0] ?? null)} className="mt-1 block w-full" />
-          </label>
+            <Arquivo arquivo={arq} aoEscolher={setArq} />
+            <small>Você pode enviar agora ou depois, na sua área de inscrição.</small>
+          </div>
         </div>
       )}
       <label className="flex gap-2">
