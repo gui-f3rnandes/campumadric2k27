@@ -15,7 +15,7 @@ function Escolha({ valor, pagando, aoEscolher }) {
       <p className="text-sm">Escolha como pagar. O valor de cada opção já inclui a taxa da forma de pagamento.</p>
       {Object.entries(ROTULOS).map(([forma, rotulo]) => (
         <button key={forma} disabled={pagando} onClick={() => aoEscolher(forma)}
-          className="flex justify-between rounded-xl border-2 border-ink bg-white px-4 py-2 text-left font-bold disabled:opacity-60">
+          className="flex justify-between rounded-xl border-2 border-ink bg-white px-4 py-2 text-left font-bold text-ink disabled:opacity-60">
           <span>{rotulo}</span>
           <span>{brl(cobrar(valor, forma).total)}</span>
         </button>
@@ -27,7 +27,7 @@ function Escolha({ valor, pagando, aoEscolher }) {
 function EscolhaIntegral({ pagando, aoEscolher }) {
   const [n, setN] = useState(12)
   const { total } = cobrar(VALOR_PARCELAS, 'cartao', n)
-  const linha = 'flex justify-between rounded-xl border-2 border-ink bg-white px-4 py-2 text-left font-bold disabled:opacity-60'
+  const linha = 'flex justify-between rounded-xl border-2 border-ink bg-white px-4 py-2 text-left font-bold text-ink disabled:opacity-60'
   return (
     <div className="mt-3 grid gap-2">
       <p className="text-sm">O valor de cada opção já inclui a taxa da forma de pagamento.</p>
