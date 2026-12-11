@@ -4,6 +4,7 @@ import { supabase } from './supabase'
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dia = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '')
 const hoje = () => new Date().toISOString().slice(0, 10)
+const normalizar = (texto = '') => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 // Busca todas as linhas, em páginas de 1000 (limite padrão do Supabase)
 async function todas(tabela, colunas) {
@@ -24,6 +25,7 @@ export default function Admin({ sessao, papel, voltar }) {
   const [insc, setInsc] = useState(null)
   const [pags, setPags] = useState([])
   const [aberto, setAberto] = useState(null)
+  const [busca, setBusca] = useState('')
   const [msg, setMsg] = useState('')
   const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` }
 
@@ -62,6 +64,8 @@ export default function Admin({ sessao, papel, voltar }) {
     ['Em atraso', brl(soma(emAtraso))],
   ]
   const rotulo = { cadastrado: 'Cadastrado', vaga_garantida: 'Vaga garantida', cancelado: 'Cancelado' }
+  const termo = normalizar(busca.trim())
+  const inscritosVisiveis = (insc ?? []).filter((i) => !termo || normalizar(`${i.nome} ${i.telefone}`).includes(termo))
 
   return (
     <div className="min-h-screen px-5 py-8">
@@ -81,8 +85,21 @@ export default function Admin({ sessao, papel, voltar }) {
             </div>
             <p className="mt-2 text-sm">{insc.length} inscritos. Os totais contam as cobranças já geradas, de inscritos que não foram cancelados.</p>
             {insc.length === 0 && !msg && <p className="mt-6">Nenhum inscrito ainda.</p>}
+            <div className="mt-6 max-w-md">
+              <label htmlFor="busca-inscrito" className="font-bold">Procurar inscrito</label>
+              <input
+                id="busca-inscrito"
+                type="search"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Nome ou telefone"
+                className="mt-1 w-full rounded-xl border-2 border-ink bg-white px-3 py-2"
+              />
+              {busca && <p className="mt-1 text-sm">{inscritosVisiveis.length} resultado{inscritosVisiveis.length === 1 ? '' : 's'}.</p>}
+            </div>
+            {insc.length > 0 && inscritosVisiveis.length === 0 && <p className="mt-6">Nenhum inscrito encontrado.</p>}
             <ul className="mt-6 grid gap-3">
-              {insc.map((i) => {
+              {inscritosVisiveis.map((i) => {
                 const meus = pags.filter((p) => p.inscrito_id === i.id && p.tipo !== 'integral')
                 const quit = pags.find((p) => p.inscrito_id === i.id && p.tipo === 'integral' && p.status === 'pago')
                 const atrasos = meus.filter((p) => p.status !== 'pago' && p.vencimento && p.vencimento < hoje()).length

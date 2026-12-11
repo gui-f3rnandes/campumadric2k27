@@ -6,7 +6,7 @@ export const RETIRO = {
   tema: 'Tema em breve', // troque quando o tema for definido
   inicio: '2027-11-12T08:00:00-03:00',
   datas: '12 a 15 de novembro de 2027',
-  local: 'a definir',
+  local: 'Acampamento Jardim Regado',
   vagas: 150,
   valor: 'R$ 1.200',
   parcelas: 11,
@@ -16,7 +16,7 @@ const PALAVRAS = ['Louvor', 'Amizade', 'Palavra', 'Alegria', 'Fé', 'Comunhão']
 
 const INFO = [
   ['Quando', RETIRO.datas, 'bg-rosa text-white', '-rotate-2'],
-  ['Onde', 'Local a definir', 'bg-sol text-ink', 'rotate-1'],
+  ['Onde', RETIRO.local, 'bg-sol text-ink', 'rotate-1'],
   ['Vagas', `${RETIRO.vagas} jovens`, 'bg-turq text-ink', '-rotate-1'],
   ['Investimento', `${RETIRO.valor} em até ${RETIRO.parcelas}x`, 'bg-uva text-white', 'rotate-2'],
 ]
@@ -108,7 +108,7 @@ export default function App({ sessao, entrar, abrirArea, papel, abrirAdmin }) {
               {RETIRO.nome}
             </h1>
             <p className="pop mt-6 max-w-xl text-xl [animation-delay:.3s]">
-              {RETIRO.datas}. Local {RETIRO.local}. São {RETIRO.vagas} vagas para quatro dias de fé, amizade e alegria.
+              {RETIRO.datas}. Local: {RETIRO.local}. São {RETIRO.vagas} vagas para quatro dias de fé, amizade e alegria.
             </p>
             <div className="pop mt-10 [animation-delay:.45s]"><Countdown /></div>
           </div>
@@ -116,7 +116,11 @@ export default function App({ sessao, entrar, abrirArea, papel, abrirAdmin }) {
 
         <div className="overflow-hidden border-y-2 border-ink bg-sol py-3" aria-hidden="true">
           <div className="animate-marquee flex w-max font-display text-2xl font-extrabold">
-            {[...PALAVRAS, ...PALAVRAS].map((p, i) => <span key={i} className="pr-8">{p} ✦</span>)}
+            {[0, 1].map((grupo) => (
+              <div key={grupo} className="flex min-w-screen shrink-0 justify-around">
+                {PALAVRAS.map((p) => <span key={p}>{p} ✦</span>)}
+              </div>
+            ))}
           </div>
         </div>
 

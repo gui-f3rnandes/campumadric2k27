@@ -6,6 +6,7 @@ import { ROTULOS, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from './taxas.js'
 
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dia = (d) => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')
+const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10)
 const botao = 'rounded-full bg-rosa px-4 py-2 font-bold text-white shadow-[0_4px_0_var(--color-ink)] disabled:opacity-60'
 
 function Escolha({ valor, pagando, aoEscolher }) {
@@ -116,7 +117,12 @@ export default function Area({ sessao, sair, voltar, abrirAdmin, papel }) {
 
   const integral = pags.find((p) => p.tipo === 'integral')
   const integralPaga = integral?.status === 'pago'
-  const semParcelaPaga = !pags.some((p) => p.tipo === 'parcela' && p.status === 'pago')
+  const parcelas = pags.filter((p) => p.tipo === 'parcela')
+  const semParcelaPaga = !parcelas.some((p) => p.status === 'pago')
+  const proximaParcela = [...parcelas]
+    .filter((p) => p.status !== 'pago')
+    .sort((a, b) => (a.vencimento ?? '').localeCompare(b.vencimento ?? ''))[0]
+  const proximaEmAtraso = proximaParcela?.vencimento && proximaParcela.vencimento < hoje()
 
   return (
     <div className="min-h-screen px-5 py-8">
@@ -177,27 +183,49 @@ export default function Area({ sessao, sair, voltar, abrirAdmin, papel }) {
                   {abrir === 'integral' && <EscolhaIntegral pagando={pagando} aoEscolher={(f, n) => pagar(undefined, f, { plano: 'integral', n })} />}
                 </div>
               )}
-              <ul className="mt-6 grid gap-3">
-                {pags.filter((p) => p.tipo !== 'integral').map((p) => (
-                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-ink bg-white px-4 py-3">
-                    <span>
-                      <b>{p.tipo === 'inscricao' ? 'Inscrição' : `Parcela ${p.numero}`}</b>
-                      <br />
-                      <small>
-                        {brl(p.valor)}{p.tipo === 'parcela' && ` com vencimento em ${dia(p.vencimento)}`}
-                        {p.status === 'pago' && p.valor_cobrado && `. Pago: ${brl(p.valor_cobrado)} (com taxa)`}
-                        {p.status === 'pago' && p.forma === 'dinheiro' && '. Pago em dinheiro'}
-                      </small>
-                    </span>
-                    {p.status === 'pago' ? (
-                      <b className="text-uva">Pago</b>
-                    ) : (
-                      <button onClick={() => setAbrir(abrir === p.id ? null : p.id)} className={botao}>Pagar</button>
-                    )}
-                    {abrir === p.id && <Escolha valor={p.valor} pagando={pagando} aoEscolher={(f) => pagar(p.id, f)} />}
-                  </li>
-                ))}
-              </ul>
+              {proximaParcela ? (
+                <section className="mt-6 rounded-[2rem] border-2 border-ink bg-uva p-6 text-white shadow-[6px_6px_0_var(--color-ink)]">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-bold uppercase tracking-wide text-sol">Próxima parcela</p>
+                      <h2 className="mt-1 font-display text-3xl font-extrabold">Parcela {proximaParcela.numero}</h2>
+                    </div>
+                    {proximaEmAtraso && <span className="rounded-full bg-rosa px-3 py-1 text-sm font-bold">Em atraso</span>}
+                  </div>
+                  <p className="mt-4 font-display text-4xl font-extrabold">{brl(proximaParcela.valor)}</p>
+                  <p className="mt-1 text-white/90">
+                    {proximaEmAtraso ? `Venceu em ${dia(proximaParcela.vencimento)}.` : `Vence em ${dia(proximaParcela.vencimento)}.`}
+                  </p>
+                  <button onClick={() => setAbrir(abrir === proximaParcela.id ? null : proximaParcela.id)} className="mt-5 rounded-full bg-sol px-5 py-3 font-bold text-ink shadow-[0_4px_0_var(--color-ink)]">
+                    Pagar parcela {proximaParcela.numero}
+                  </button>
+                  {abrir === proximaParcela.id && <Escolha valor={proximaParcela.valor} pagando={pagando} aoEscolher={(f) => pagar(proximaParcela.id, f)} />}
+                </section>
+              ) : !integralPaga && parcelas.length > 0 ? (
+                <div className="mt-6 rounded-[2rem] border-2 border-ink bg-turq p-5">
+                  <p className="font-display text-xl font-bold">Parcelas quitadas!</p>
+                  <p className="mt-1">Todas as parcelas foram pagas.</p>
+                </div>
+              ) : null}
+
+              {parcelas.length > 0 && (
+                <details className="mt-5 rounded-2xl border-2 border-ink bg-white p-4 open:bg-lilas">
+                  <summary className="cursor-pointer font-display text-lg font-bold">Ver todas as parcelas ({parcelas.length})</summary>
+                  <ul className="mt-4 grid gap-2 border-t-2 border-ink pt-3">
+                    {parcelas.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span>
+                          <b>Parcela {p.numero}</b> · {brl(p.valor)} · {p.vencimento && `vence em ${dia(p.vencimento)}`}
+                          {p.status === 'pago' && `${p.valor_cobrado ? `. Pago: ${brl(p.valor_cobrado)} (com taxa)` : '. Pago'}${p.forma === 'dinheiro' ? ' em dinheiro' : ''}`}
+                        </span>
+                        <b className={p.status === 'pago' ? 'text-uva' : p.vencimento && p.vencimento < hoje() ? 'text-rosa' : ''}>
+                          {p.status === 'pago' ? 'Pago' : p.vencimento && p.vencimento < hoje() ? 'Em atraso' : 'Pendente'}
+                        </b>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               </>
             )}
           </>
