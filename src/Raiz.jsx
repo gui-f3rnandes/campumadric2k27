@@ -37,7 +37,13 @@ export default function Raiz() {
 
   const entrar = () => {
     sessionStorage.setItem('abrirArea', '1')
-    supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
+    supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+        queryParams: { prompt: 'select_account' },
+      },
+    })
   }
   const sair = async () => {
     await supabase.auth.signOut()
