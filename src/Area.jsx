@@ -123,6 +123,9 @@ export default function Area({ sessao, sair, voltar, abrirAdmin, papel }) {
     .filter((p) => p.status !== 'pago')
     .sort((a, b) => (a.vencimento ?? '').localeCompare(b.vencimento ?? ''))[0]
   const proximaEmAtraso = proximaParcela?.vencimento && proximaParcela.vencimento < hoje()
+  const atrasadas = parcelas.filter((p) => p.status !== 'pago' && p.vencimento && p.vencimento < hoje())
+  const valorAtrasadas = atrasadas.reduce((soma, p) => soma + Number(p.valor), 0)
+  const riscoDePerderVaga = atrasadas.length >= 3
 
   return (
     <div className="min-h-screen px-5 py-8">
@@ -166,6 +169,16 @@ export default function Area({ sessao, sair, voltar, abrirAdmin, papel }) {
             </div>
             {insc.status === 'vaga_garantida' && (
               <>
+              {atrasadas.length > 0 && (
+                <aside className={`mt-6 rounded-2xl border-2 border-ink p-5 ${riscoDePerderVaga ? 'bg-rosa text-white' : 'bg-sol'}`}>
+                  <p className="font-display text-xl font-extrabold">{riscoDePerderVaga ? 'Atenção: vaga em risco' : 'Atenção às parcelas em atraso'}</p>
+                  <p className="mt-1">
+                    {riscoDePerderVaga
+                      ? `Você tem ${atrasadas.length} parcelas em atraso. Com 3 ou mais parcelas vencidas, a sua vaga pode ser removida e oferecida a outra pessoa. Regularize os pagamentos o quanto antes.`
+                      : `Você tem ${atrasadas.length} parcela${atrasadas.length === 1 ? '' : 's'} em atraso. Com 3 ou mais parcelas vencidas, a sua vaga pode ser removida e oferecida a outra pessoa.`}
+                  </p>
+                </aside>
+              )}
               {integralPaga ? (
                 <div className="mt-6 rounded-[2rem] border-2 border-ink bg-turq p-5">
                   <p className="font-display text-xl font-bold">Pago completo de uma vez!</p>
@@ -182,6 +195,16 @@ export default function Area({ sessao, sair, voltar, abrirAdmin, papel }) {
                   <button onClick={() => setAbrir(abrir === 'integral' ? null : 'integral')} className={`mt-3 ${botao}`}>Ver opções</button>
                   {abrir === 'integral' && <EscolhaIntegral pagando={pagando} aoEscolher={(f, n) => pagar(undefined, f, { plano: 'integral', n })} />}
                 </div>
+              )}
+              {atrasadas.length >= 2 && (
+                <section className="mt-5 rounded-[2rem] border-2 border-ink bg-sol p-5 shadow-[4px_4px_0_var(--color-ink)]">
+                  <p className="font-display text-xl font-extrabold">Quitar parcelas em atraso juntas</p>
+                  <p className="mt-1">Pague as {atrasadas.length} parcelas vencidas em uma única cobrança. Valor das parcelas: {brl(valorAtrasadas)}.</p>
+                  <button onClick={() => setAbrir(abrir === 'atrasadas' ? null : 'atrasadas')} className={`mt-4 ${botao}`}>
+                    Pagar {atrasadas.length} parcelas juntas
+                  </button>
+                  {abrir === 'atrasadas' && <Escolha valor={valorAtrasadas} pagando={pagando} aoEscolher={(f) => pagar(undefined, f, { pagamento_ids: atrasadas.map((p) => p.id) })} />}
+                </section>
               )}
               {proximaParcela ? (
                 <section className="mt-6 rounded-[2rem] border-2 border-ink bg-uva p-6 text-white shadow-[6px_6px_0_var(--color-ink)]">

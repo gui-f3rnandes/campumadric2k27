@@ -57,6 +57,46 @@ export async function cancelar(pag) {
   else await asaas(`/payments/${pag.asaas_payment_id}`, null, 'DELETE')
 }
 
+// Uma cobrança pode quitar várias parcelas vencidas. O lote mantém a cobrança do Asaas
+// separada das parcelas que ela vai marcar como pagas.
+export async function confirmarLote(loteId, billingType) {
+  const { data: lote, error: erroLote } = await db.from('lotes_pagamento').select('id, status').eq('id', loteId).maybeSingle()
+  if (erroLote) throw erroLote
+  if (!lote) return
+
+  const { data: itens, error: erroItens } = await db.from('pagamentos').select('id').eq('lote_id', loteId).neq('status', 'pago')
+  if (erroItens) throw erroItens
+  for (const item of itens ?? []) await confirmar(item.id, billingType)
+
+  if (lote.status !== 'pago') {
+    const { error } = await db.from('lotes_pagamento').update({ status: 'pago' }).eq('id', loteId)
+    if (error) throw error
+  }
+}
+
+// Cancela uma cobrança conjunta antes de trocar a forma de pagamento ou dar baixa em dinheiro.
+// Devolve true se ela já tinha sido paga e as parcelas foram confirmadas.
+export async function cancelarLote(loteId) {
+  const { data: lote, error: erroLote } = await db.from('lotes_pagamento').select('*').eq('id', loteId).maybeSingle()
+  if (erroLote) throw erroLote
+  if (!lote) return false
+
+  if (lote.asaas_payment_id) {
+    const cobranca = await asaas(`/payments/${lote.asaas_payment_id}`)
+    if (CONFIRMADOS.includes(cobranca.status)) {
+      await confirmarLote(lote.id, cobranca.billingType)
+      return true
+    }
+    await asaas(`/payments/${lote.asaas_payment_id}`, null, 'DELETE')
+  }
+
+  const { error: erroItens } = await db.from('pagamentos').update({ lote_id: null }).eq('lote_id', lote.id)
+  if (erroItens) throw erroItens
+  const { error: erroExcluir } = await db.from('lotes_pagamento').delete().eq('id', lote.id)
+  if (erroExcluir) throw erroExcluir
+  return false
+}
+
 // Se o inscrito pagou uma parcela avulsa, o pagamento integral pendente deixa de valer
 async function cancelarIntegralPendente(inscId) {
   const { data: i } = await db.from('pagamentos').select('*').eq('inscrito_id', inscId).eq('tipo', 'integral').neq('status', 'pago').maybeSingle()

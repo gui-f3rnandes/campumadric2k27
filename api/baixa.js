@@ -1,4 +1,4 @@
-import { db, asaas, usuarioDoToken, confirmar } from './_comum.js'
+import { db, asaas, usuarioDoToken, confirmar, cancelarLote } from './_comum.js'
 
 const CONFIRMADOS = ['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH']
 
@@ -11,6 +11,9 @@ export default async function handler(req, res) {
     if (!adm) return res.status(403).json({ erro: 'Sem permissão.' })
     const { data: pag } = await db.from('pagamentos').select('*').eq('id', req.body?.pagamento_id).maybeSingle()
     if (!pag || pag.status === 'pago') return res.status(400).json({ erro: 'Pagamento não encontrado ou já pago.' })
+    if (pag.lote_id && await cancelarLote(pag.lote_id)) {
+      return res.status(400).json({ erro: 'A cobrança conjunta já tinha sido paga. Os status foram atualizados.' })
+    }
     if (pag.asaas_payment_id) { // cancela a cobrança pendente no Asaas, para não pagarem duas vezes
       const c = await asaas(`/payments/${pag.asaas_payment_id}`)
       if (CONFIRMADOS.includes(c.status)) {

@@ -48,3 +48,6 @@ Rode `supabase/05_autorizacao_depois.sql` e faça o deploy.
 
 ## Etapa 7: pagamento integral (R$ 1.200 à vista ou parcelado no cartão)
 Rode `supabase/06_pagamento_integral.sql` e faça o deploy. Teste no Sandbox com cartão parcelado: o pagamento só é dado como feito quando todas as cobranças do parcelamento estão confirmadas.
+
+## Etapa 8: quitar parcelas atrasadas juntas
+Rode `supabase/07_quitar_parcelas_atrasadas.sql` e faça o deploy. Quando houver duas ou mais parcelas vencidas, o inscrito poderá gerar uma cobrança única para quitá-las todas.
