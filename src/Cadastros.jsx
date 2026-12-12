@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
+import { Icone, BotaoIcone } from './Icones.jsx'
+import { useCliqueFora } from './useFecharFora.js'
 import { so, cpfMask, telMask, pendencias, idadeNoRetiro, ehMenor } from './validacao.js'
 
 const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10)
@@ -35,15 +37,140 @@ const CAMPOS_RESP = [
   ['responsavel_email', 'Responsável: e-mail', 'email'],
 ]
 
+const pop = 'absolute right-3 top-14 z-10 w-72 rounded-xl border-2 border-ink bg-white p-3 text-sm shadow-[4px_4px_0_var(--color-ink)]'
+const linhaZap = 'mt-2 flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5 font-bold hover:bg-sol'
+
+// Um cadastro: só nome, situação e ícones. Tudo o resto abre em caixinhas que fecham ao clicar fora.
+function Cartao({ i, pend, cont, linkZap, registrar, sessao, aoMudar, aoMsg }) {
+  const ref = useRef(null)
+  const [painel, setPainel] = useState(null) // 'dados' | 'editar' | 'pend' | 'zap'
+  const [edit, setEdit] = useState(null)
+  const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
+  const sujo = !!edit && (!!edit.arq || Object.keys(edit.dados).some((k) => edit.dados[k] !== edit.orig[k]))
+  const alternar = (nome) => setPainel(painel === nome ? null : nome)
+
+  // Clicar fora fecha a caixinha. O formulário de edição só fecha se não tiver nada digitado ou anexado.
+  useCliqueFora(ref, !!painel, () => {
+    if (painel === 'editar' && (sujo || edit?.enviando)) return
+    setPainel(null)
+    setEdit(null)
+  })
+
+  const abrirEdicao = () => {
+    const dados = {}
+    ;[...CAMPOS, ...CAMPOS_RESP].forEach(([k, , , m]) => { dados[k] = m ? m(i[k] ?? '') : (i[k] ?? '') })
+    setEdit({ dados, orig: { ...dados }, arq: null, enviando: false, erro: '' })
+    setPainel('editar')
+  }
+  const setCampo = (k, m) => (e) => setEdit({ ...edit, dados: { ...edit.dados, [k]: m ? m(e.target.value) : e.target.value } })
+  async function salvar() {
+    setEdit((e) => ({ ...e, enviando: true, erro: '' }))
+    try {
+      const campos = {}
+      for (const k of Object.keys(edit.dados)) if (edit.dados[k] !== edit.orig[k]) campos[k] = edit.dados[k]
+      if (edit.arq) {
+        const er = arquivoErro(edit.arq)
+        if (er) throw new Error(er)
+        campos.autorizacao_arquivo = await enviarAutorizacao(i.id, edit.arq)
+      }
+      if (!Object.keys(campos).length) { setEdit(null); setPainel(null); return }
+      const r = await fetch('/api/cadastro', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
+        body: JSON.stringify({ id: i.id, campos }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.erro ?? 'Erro ao salvar.')
+      setEdit(null)
+      setPainel(null)
+      aoMsg('Cadastro atualizado.')
+      aoMudar()
+    } catch (er) {
+      setEdit((e) => e && { ...e, enviando: false, erro: er.message })
+    }
+  }
+  async function verDoc() {
+    const { data } = await supabase.storage.from('autorizacoes').createSignedUrl(i.autorizacao_arquivo, 300)
+    if (data) window.open(data.signedUrl, '_blank')
+    else aoMsg('Não foi possível abrir o documento.')
+  }
+
+  return (
+    <li ref={ref} className="relative rounded-xl border-2 border-ink bg-white px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate font-bold">{i.nome}</p>
+          <p className="text-xs">{SITUACAO[i.status]}{i.menor_de_idade ? ', menor de idade' : ''}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {pend.length > 0
+            ? <BotaoIcone icone="alerta" rotulo={`Ver pendências (${pend.length})`} badge={pend.length} ativo={painel === 'pend'} onClick={() => alternar('pend')} className="!bg-sol aria-pressed:!bg-ink" />
+            : <span title="Cadastro completo" role="img" aria-label="Cadastro completo" className="grid h-9 w-9 place-items-center text-uva"><Icone nome="ok" /></span>}
+          <BotaoIcone icone="olho" rotulo="Ver dados" ativo={painel === 'dados'} onClick={() => alternar('dados')} />
+          <BotaoIcone icone="lapis" rotulo="Editar cadastro" ativo={painel === 'editar'} onClick={() => (painel === 'editar' ? setPainel(null) : abrirEdicao())} />
+          {i.autorizacao_arquivo && <BotaoIcone icone="arquivo" rotulo="Abrir a autorização" onClick={verDoc} />}
+          {semDoc && <BotaoIcone icone="chat" rotulo="Cobrar a autorização por WhatsApp" ativo={painel === 'zap'} onClick={() => alternar('zap')} />}
+        </div>
+      </div>
+
+      {painel === 'pend' && (
+        <div className={pop}>
+          <p className="font-bold">Pendências deste cadastro</p>
+          <ul className="mt-1 list-disc pl-5">{pend.map((t) => <li key={t}>{t}</li>)}</ul>
+        </div>
+      )}
+      {painel === 'zap' && (
+        <div className={pop}>
+          <p className="font-bold">Cobrar a autorização por WhatsApp</p>
+          {i.responsavel_telefone
+            ? <a href={linkZap(i, 'responsavel')} onClick={() => { registrar(i, 'responsavel'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuarios" /> Responsável{i.responsavel_nome ? `: ${primeiro(i.responsavel_nome)}` : ''}</a>
+            : <p className="mt-2 text-xs">Sem telefone do responsável.</p>}
+          <a href={linkZap(i, 'jovem')} onClick={() => { registrar(i, 'jovem'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuario" /> Jovem: {primeiro(i.nome)}</a>
+          <p className="mt-2 text-xs">{cont.length ? `Cobrado ${cont.length} vez${cont.length > 1 ? 'es' : ''}. Último contato: ${quando(cont[0].criado_em)} (${cont[0].destinatario === 'responsavel' ? 'responsável' : 'jovem'}).` : 'Ainda não foi cobrado.'}</p>
+        </div>
+      )}
+      {painel === 'dados' && (
+        <dl className="mt-3 grid gap-x-4 gap-y-1 border-t-2 border-ink pt-3 text-sm sm:grid-cols-2">
+          {[['CPF', cpfMask(i.cpf)], ['Telefone', telMask(i.telefone ?? '')], ['Nascimento', `${dia(i.nascimento)} (${idadeNoRetiro(i.nascimento ?? '') ?? '?'} anos no retiro)`], ['E-mail', i.email],
+            ['Restrição alimentar', i.restricao_alimentar || 'Nenhuma'], ['Emergência', `${i.emergencia_nome ?? ''} ${telMask(i.emergencia_telefone ?? '')}`],
+            ...(i.menor_de_idade ? [['Responsável', `${i.responsavel_nome ?? ''} ${telMask(i.responsavel_telefone ?? '')}`], ['E-mail do responsável', i.responsavel_email]] : []),
+          ].map(([t, v]) => <div key={t}><dt className="inline font-bold">{t}: </dt><dd className="inline">{v || '(vazio)'}</dd></div>)}
+        </dl>
+      )}
+      {painel === 'editar' && edit && (
+        <div className="mt-3 grid gap-3 rounded-xl bg-sol/40 p-3 sm:grid-cols-2">
+          {[...CAMPOS, ...(ehMenor(edit.dados.nascimento) ? CAMPOS_RESP : [])].map(([k, r, tipo, m]) => (
+            <label key={k} className="text-sm font-bold">{r}
+              <input type={tipo} value={edit.dados[k]} onChange={setCampo(k, m)} maxLength={k === 'restricao_alimentar' ? 200 : 120} className={campoCls + ' font-normal'} />
+            </label>
+          ))}
+          {ehMenor(edit.dados.nascimento) && (
+            <div className="grid gap-1 sm:col-span-2">
+              <span className="text-sm font-bold">Anexar a autorização (papel entregue na igreja, PDF, JPG ou PNG)</span>
+              <Arquivo arquivo={edit.arq} aoEscolher={(arq) => setEdit({ ...edit, arq })} />
+            </div>
+          )}
+          {edit.erro && <p role="alert" className="font-bold text-rosa sm:col-span-2">{edit.erro}</p>}
+          <div className="flex gap-2 sm:col-span-2">
+            <button disabled={edit.enviando} onClick={salvar} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{edit.enviando ? 'Salvando...' : 'Salvar'}</button>
+            <button onClick={() => { setEdit(null); setPainel(null) }} className={botao}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </li>
+  )
+}
+
 export default function Cadastros({ sessao }) {
   const [lista, setLista] = useState(null)
   const [pags, setPags] = useState([])
   const [contatos, setContatos] = useState([])
   const [busca, setBusca] = useState('')
   const [filtro, setFiltro] = useState('todos')
-  const [aberto, setAberto] = useState(null)
-  const [edit, setEdit] = useState(null)
   const [msg, setMsg] = useState('')
+  const [modeloAberto, setModeloAberto] = useState(false)
+  const refModelo = useRef(null)
+  useCliqueFora(refModelo, modeloAberto, () => setModeloAberto(false))
   const [modelo, setModelo] = useState(() => { try { return localStorage.getItem('modeloZap') || MODELO } catch { return MODELO } })
   useEffect(() => { try { localStorage.setItem('modeloZap', modelo) } catch { /* sem armazenamento */ } }, [modelo])
 
@@ -75,6 +202,7 @@ export default function Cadastros({ sessao }) {
   })
   const comPend = linhas.filter((l) => l.pend.length).length
   const semAut = linhas.filter(({ i }) => i.menor_de_idade && !i.autorizacao_arquivo).length
+  const FILTROS = [['todos', 'Todos', linhas.length], ['pendencias', 'Com pendências', comPend], ['completos', 'Completos', linhas.length - comPend], ['sem-autorizacao', 'Sem autorização', semAut]]
 
   const contatosDe = (id) => contatos.filter((c) => c.inscrito_id === id && c.tipo === 'autorizacao').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
   const linkZap = (i, para) => {
@@ -86,43 +214,6 @@ export default function Cadastros({ sessao }) {
   async function registrar(i, destinatario) { // anota o contato (quem cobrou e quando) ao abrir o WhatsApp
     setContatos((c) => [...c, { id: crypto.randomUUID(), inscrito_id: i.id, destinatario, tipo: 'autorizacao', criado_em: new Date().toISOString() }])
     await supabase.from('contatos').insert({ inscrito_id: i.id, canal: 'whatsapp', destinatario, tipo: 'autorizacao' })
-  }
-
-  const abrirEdicao = (i) => {
-    const dados = {}
-    ;[...CAMPOS, ...CAMPOS_RESP].forEach(([k, , , m]) => { dados[k] = m ? m(i[k] ?? '') : (i[k] ?? '') })
-    setEdit({ id: i.id, dados, orig: { ...dados }, arq: null, enviando: false, erro: '' })
-  }
-  const setCampo = (k, m) => (e) => setEdit({ ...edit, dados: { ...edit.dados, [k]: m ? m(e.target.value) : e.target.value } })
-  async function salvar() {
-    setEdit((e) => ({ ...e, enviando: true, erro: '' }))
-    try {
-      const campos = {}
-      for (const k of Object.keys(edit.dados)) if (edit.dados[k] !== edit.orig[k]) campos[k] = edit.dados[k]
-      if (edit.arq) {
-        const er = arquivoErro(edit.arq)
-        if (er) throw new Error(er)
-        campos.autorizacao_arquivo = await enviarAutorizacao(edit.id, edit.arq)
-      }
-      if (!Object.keys(campos).length) return setEdit(null)
-      const r = await fetch('/api/cadastro', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
-        body: JSON.stringify({ id: edit.id, campos }),
-      })
-      const j = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(j.erro ?? 'Erro ao salvar.')
-      setEdit(null)
-      setMsg('Cadastro atualizado.')
-      carregar()
-    } catch (er) {
-      setEdit((e) => e && { ...e, enviando: false, erro: er.message })
-    }
-  }
-  async function verDoc(caminho) {
-    const { data } = await supabase.storage.from('autorizacoes').createSignedUrl(caminho, 300)
-    if (data) window.open(data.signedUrl, '_blank')
-    else setMsg('Não foi possível abrir o documento.')
   }
 
   async function exportar() { // gera a planilha do Excel no próprio navegador (respeita a busca e o filtro)
@@ -173,82 +264,38 @@ export default function Cadastros({ sessao }) {
   return (
     <section className="mt-6" aria-label="Cadastros">
       {msg && <p role="alert" className="sticky top-16 z-20 mb-3 rounded-xl border-2 border-ink bg-white p-3 font-bold shadow-[4px_4px_0_var(--color-ink)]">{msg}</p>}
-      <p>{lista.length} cadastros: {lista.length - comPend} completos, {comPend} com pendências e {semAut} menores sem autorização.</p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 font-bold">Procurar
-          <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, e-mail, CPF ou telefone" className="w-64 rounded-xl border-2 border-ink bg-white px-3 py-2 font-normal" />
-        </label>
-        <label className="grid gap-1 font-bold">Mostrar
-          <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className="rounded-xl border-2 border-ink bg-white px-3 py-2 font-normal">
-            <option value="todos">Todos</option><option value="pendencias">Com pendências</option>
-            <option value="completos">Completos</option><option value="sem-autorizacao">Menores sem autorização</option>
-          </select>
-        </label>
-        <button onClick={exportar} className="rounded-full bg-rosa px-4 py-2 font-bold text-white shadow-[0_4px_0_var(--color-ink)]">Exportar para Excel ({visiveis.length})</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"><Icone nome="lupa" tamanho={18} /></span>
+          <input type="search" aria-label="Procurar cadastro" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, CPF, e-mail ou telefone"
+            className="w-72 max-w-full rounded-full border-2 border-ink bg-white py-2 pl-10 pr-3" />
+        </div>
+        <div ref={refModelo} className="relative">
+          <BotaoIcone icone="mensagem" rotulo="Editar a mensagem de WhatsApp" ativo={modeloAberto} onClick={() => setModeloAberto(!modeloAberto)} />
+          {modeloAberto && (
+            <div className="absolute left-0 top-12 z-10 w-80 max-w-[85vw] rounded-xl border-2 border-ink bg-white p-3 text-sm shadow-[4px_4px_0_var(--color-ink)]">
+              <p className="font-bold">Mensagem para cobrar a autorização</p>
+              <p className="mt-1 text-xs">Use {'{destinatario}'}, {'{nome}'} e {'{link}'}. Fica salva neste navegador.</p>
+              <textarea value={modelo} onChange={(e) => setModelo(e.target.value)} rows={5} maxLength={500} aria-label="Texto da mensagem" className="mt-2 w-full rounded-lg border-2 border-ink p-2" />
+              <button onClick={() => setModelo(MODELO)} className={`mt-2 ${botao}`}>Restaurar padrão</button>
+            </div>
+          )}
+        </div>
+        <button onClick={exportar} title="Exportar a lista atual para Excel" className="flex items-center gap-2 rounded-full bg-rosa px-4 py-2 font-bold text-white shadow-[0_4px_0_var(--color-ink)]">
+          <Icone nome="baixar" /> Excel ({visiveis.length})
+        </button>
       </div>
-      <details className="mt-4 rounded-xl border-2 border-ink bg-white p-3">
-        <summary className="cursor-pointer font-bold">Mensagem de WhatsApp para cobrar a autorização</summary>
-        <p className="mt-2 text-sm">Use {'{destinatario}'}, {'{nome}'} e {'{link}'}. A mensagem fica salva neste navegador.</p>
-        <textarea value={modelo} onChange={(e) => setModelo(e.target.value)} rows={4} maxLength={500} className="mt-2 w-full rounded-lg border-2 border-ink p-2" />
-        <button onClick={() => setModelo(MODELO)} className={`mt-2 ${botao}`}>Restaurar modelo padrão</button>
-      </details>
+      <div role="group" aria-label="Filtrar cadastros" className="mt-3 flex flex-wrap gap-2">
+        {FILTROS.map(([k, t, n]) => (
+          <button key={k} aria-pressed={filtro === k} onClick={() => setFiltro(k)}
+            className={`rounded-full border-2 border-ink px-3 py-1 text-sm font-bold ${filtro === k ? 'bg-ink text-white' : 'bg-white hover:bg-sol'}`}>{t} {n}</button>
+        ))}
+      </div>
       {visiveis.length === 0 && <p className="mt-6">Nenhum cadastro encontrado.</p>}
-      <ul className="mt-6 grid gap-3">
-        {visiveis.map(({ i, pend }) => {
-          const cont = contatosDe(i.id)
-          const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
-          return (
-            <li key={i.id} className="rounded-xl border-2 border-ink bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span>
-                  <b>{i.nome}</b>{' '}
-                  <small>{SITUACAO[i.status]}{i.menor_de_idade ? ', menor de idade' : ''}. {pend.length ? `${pend.length} pendência${pend.length > 1 ? 's' : ''}` : 'Cadastro completo'}</small>
-                </span>
-                <span className="flex flex-wrap gap-2">
-                  <button onClick={() => setAberto(aberto === i.id ? null : i.id)} className={botao}>{aberto === i.id ? 'Esconder dados' : 'Ver dados'}</button>
-                  <button onClick={() => abrirEdicao(i)} className={botao}>Editar</button>
-                  {i.autorizacao_arquivo && <button onClick={() => verDoc(i.autorizacao_arquivo)} className={botao}>Ver autorização</button>}
-                  {semDoc && i.responsavel_telefone && <a href={linkZap(i, 'responsavel')} onClick={() => registrar(i, 'responsavel')} target="_blank" rel="noreferrer" className={botao}>WhatsApp do responsável</a>}
-                  {semDoc && <a href={linkZap(i, 'jovem')} onClick={() => registrar(i, 'jovem')} target="_blank" rel="noreferrer" className={botao}>WhatsApp do jovem</a>}
-                </span>
-              </div>
-              {pend.length > 0 && (
-                <ul className="mt-2 flex flex-wrap gap-2 text-xs" aria-label="Pendências">
-                  {pend.map((t) => <li key={t} className="rounded-full border-2 border-ink bg-sol px-2 py-0.5 font-bold">{t}</li>)}
-                </ul>
-              )}
-              {semDoc && <p className="mt-2 text-xs">{cont.length ? `Cobrado ${cont.length} vez${cont.length > 1 ? 'es' : ''}. Último contato: ${quando(cont[0].criado_em)} (${cont[0].destinatario === 'responsavel' ? 'responsável' : 'jovem'}).` : 'Ainda não foi cobrado.'}</p>}
-              {aberto === i.id && (
-                <dl className="mt-3 grid gap-x-4 gap-y-1 border-t-2 border-ink pt-3 text-sm sm:grid-cols-2">
-                  {[['CPF', cpfMask(i.cpf)], ['Telefone', telMask(i.telefone ?? '')], ['Nascimento', `${dia(i.nascimento)} (${idadeNoRetiro(i.nascimento ?? '') ?? '?'} anos no retiro)`], ['E-mail', i.email],
-                    ['Restrição alimentar', i.restricao_alimentar || 'Nenhuma'], ['Emergência', `${i.emergencia_nome ?? ''} ${telMask(i.emergencia_telefone ?? '')}`],
-                    ...(i.menor_de_idade ? [['Responsável', `${i.responsavel_nome ?? ''} ${telMask(i.responsavel_telefone ?? '')}`], ['E-mail do responsável', i.responsavel_email]] : []),
-                  ].map(([t, v]) => <div key={t}><dt className="inline font-bold">{t}: </dt><dd className="inline">{v || '(vazio)'}</dd></div>)}
-                </dl>
-              )}
-              {edit?.id === i.id && (
-                <div className="mt-3 grid gap-3 rounded-xl bg-sol/40 p-3 sm:grid-cols-2">
-                  {[...CAMPOS, ...(ehMenor(edit.dados.nascimento) ? CAMPOS_RESP : [])].map(([k, r, tipo, m]) => (
-                    <label key={k} className="text-sm font-bold">{r}
-                      <input type={tipo} value={edit.dados[k]} onChange={setCampo(k, m)} maxLength={k === 'restricao_alimentar' ? 200 : 120} className={campoCls + ' font-normal'} />
-                    </label>
-                  ))}
-                  {ehMenor(edit.dados.nascimento) && (
-                    <div className="grid gap-1 sm:col-span-2">
-                      <span className="text-sm font-bold">Anexar a autorização (papel entregue na igreja, PDF, JPG ou PNG)</span>
-                      <Arquivo arquivo={edit.arq} aoEscolher={(arq) => setEdit({ ...edit, arq })} />
-                    </div>
-                  )}
-                  {edit.erro && <p role="alert" className="font-bold text-rosa sm:col-span-2">{edit.erro}</p>}
-                  <div className="flex gap-2 sm:col-span-2">
-                    <button disabled={edit.enviando} onClick={salvar} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{edit.enviando ? 'Salvando...' : 'Salvar alterações'}</button>
-                    <button onClick={() => setEdit(null)} className={botao}>Cancelar</button>
-                  </div>
-                </div>
-              )}
-            </li>
-          )
-        })}
+      <ul className="mt-4 grid gap-2">
+        {visiveis.map(({ i, pend }) => (
+          <Cartao key={i.id} i={i} pend={pend} cont={contatosDe(i.id)} linkZap={linkZap} registrar={registrar} sessao={sessao} aoMudar={carregar} aoMsg={setMsg} />
+        ))}
       </ul>
     </section>
   )

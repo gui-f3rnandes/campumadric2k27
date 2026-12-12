@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Cadastro from './Cadastro.jsx'
+import { useCliqueForaMenu } from './useFecharFora.js'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
 import { ROTULOS, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from './taxas.js'
 
@@ -92,6 +93,8 @@ export default function Area({ sessao }) {
   const [msg, setMsg] = useState('')
   const [arqAut, setArqAut] = useState(null)
   const [enviando, setEnviando] = useState(false)
+
+  useCliqueForaMenu(!!abrir, () => setAbrir(null)) // clicar fora das opções de pagamento fecha
 
   const carregar = async () => {
     await fetch('/api/sincronizar', { method: 'POST', headers: { Authorization: `Bearer ${sessao.access_token}` } }).catch(() => {})
@@ -276,14 +279,14 @@ export default function Area({ sessao }) {
                   <p className="mt-1">Todas as parcelas foram pagas.</p>
                 </div>
               )}
-              {cards.length > 0 && <Carrossel cards={cards} />}
+              {cards.length > 0 && <div data-menu><Carrossel cards={cards} /></div>}
 
               {parcelas.length > 0 && (
                 <details className="mt-5 rounded-2xl border-2 border-ink bg-white p-4 open:bg-lilas">
                   <summary className="cursor-pointer font-display text-lg font-bold">Ver todas as parcelas ({parcelas.length})</summary>
                   <ul className="mt-4 grid gap-2 border-t-2 border-ink pt-3">
                     {parcelas.map((p) => (
-                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <li key={p.id} data-menu className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <span>
                           <b>Parcela {p.numero}</b> · {brl(p.valor)} · {p.vencimento && `vence em ${dia(p.vencimento)}`}
                           {p.status === 'pago' && `${p.valor_cobrado ? `. Pago: ${brl(p.valor_cobrado)} (com taxa)` : '. Pago'}${p.forma === 'dinheiro' ? ' em dinheiro' : ''}`}

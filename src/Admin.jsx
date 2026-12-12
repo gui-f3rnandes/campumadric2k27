@@ -59,6 +59,22 @@ export default function Admin({ sessao, papel }) {
   }
   useEffect(() => { if (papel) carregar() }, [papel])
 
+  // Clicar fora do cartão aberto (ou apertar Esc) fecha as parcelas e as caixinhas de remoção e devolução
+  useEffect(() => {
+    if (!aberto && !painel) return undefined
+    const fechar = () => { setAberto(null); setPainel(null) }
+    const clique = (e) => {
+      if (painel?.enviando) return
+      const card = e.target.closest('[data-card]')?.dataset.card
+      if (card && (card === aberto || card === painel?.id)) return
+      fechar()
+    }
+    const tecla = (e) => { if (e.key === 'Escape' && !painel?.enviando) fechar() }
+    document.addEventListener('pointerdown', clique)
+    document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('pointerdown', clique); document.removeEventListener('keydown', tecla) }
+  }, [aberto, painel])
+
   async function chamar(url, corpo) {
     setMsg('')
     setPainel((p) => p && { ...p, enviando: true, erro: '' })
@@ -174,7 +190,7 @@ export default function Admin({ sessao, papel }) {
                 const cobrancas = contatos.filter((c) => c.inscrito_id === i.id && c.tipo === 'parcela').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
                 const problemas = meus.filter((p) => p.erro_pagamento).length
                 return (
-                  <li key={i.id} className={`rounded-xl border-2 border-ink px-4 py-3 ${i.status === 'cancelado' ? 'bg-ink/10' : 'bg-white'}`}>
+                  <li key={i.id} data-card={i.id} className={`rounded-xl border-2 border-ink px-4 py-3 ${i.status === 'cancelado' ? 'bg-ink/10' : 'bg-white'}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <span>
                         <b>{i.nome}</b>
