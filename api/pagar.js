@@ -134,7 +134,7 @@ export default async function handler(req, res) {
       dueDate: pag.tipo === 'integral' ? hoje(3) : pag.vencimento > hoje() ? pag.vencimento : hoje(),
       description: pag.tipo === 'inscricao' ? 'Inscrição no Retiro de Jovens 2027'
         : pag.tipo === 'integral' ? 'Retiro de Jovens 2027, pagamento integral das parcelas'
-        : `Retiro de Jovens 2027, parcela ${pag.numero} de 11`,
+        : `Retiro de Jovens 2027, parcela ${pag.numero}`,
       externalReference: pag.id,
     }
     const cob = await asaas('/payments', n > 1 ? { ...base, installmentCount: n, totalValue: total } : { ...base, value: total })

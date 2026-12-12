@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Cadastro from './Cadastro.jsx'
+import Politica from './Politica.jsx'
 import { useCliqueForaMenu } from './useFecharFora.js'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
 import { ROTULOS, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from './taxas.js'
@@ -215,7 +216,7 @@ export default function Area({ sessao }) {
       conteudo: (
         <section className="rounded-[2rem] border-2 border-ink bg-white p-6 shadow-[6px_6px_0_var(--color-ink)]">
           <h2 className="font-display text-2xl font-extrabold">Pagar tudo de uma vez ({brl(VALOR_PARCELAS)})</h2>
-          <p className="mt-2 text-sm">Quita as 11 parcelas de uma só vez, à vista ou parcelado no cartão de crédito.</p>
+          <p className="mt-2 text-sm">Quita todas as parcelas de uma só vez, à vista ou parcelado no cartão de crédito.</p>
           <button onClick={() => setAbrir(abrir === 'integral' ? null : 'integral')} className={`mt-3 ${botao}`}>Ver opções</button>
           {abrir === 'integral' && <EscolhaIntegral pagando={pagando} aoEscolher={(f, n) => pagar(undefined, f, { plano: 'integral', n })} />}
         </section>
@@ -299,6 +300,10 @@ export default function Area({ sessao }) {
               )}
               </>
             )}
+            <details className="mt-5 rounded-2xl border-2 border-ink bg-white p-4 open:bg-lilas">
+              <summary className="cursor-pointer font-display text-lg font-bold">Precisa desistir ou tem dúvidas sobre devolução?</summary>
+              <div className="mt-3 text-sm"><Politica /></div>
+            </details>
           </>
         )}
       </div>

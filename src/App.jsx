@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Politica from './Politica.jsx'
 
 // Tudo que muda no site fica neste bloco. Edite à vontade.
 export const RETIRO = {
@@ -151,6 +152,10 @@ export default function App() {
               </li>
             ))}
           </ol>
+        </Secao>
+
+        <Secao titulo="Desistência e devolução">
+          <div className="mt-6 rounded-[2rem] border-2 border-ink bg-white p-6 shadow-[6px_6px_0_var(--color-ink)]"><Politica /></div>
         </Secao>
 
         <Secao titulo="Perguntas frequentes">

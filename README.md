@@ -57,3 +57,7 @@ Rode `supabase/08_vagas_estornos.sql`. Para o Asaas avisar recusas, devoluções
 
 ## Etapa 9: aba Cadastros, exportação para Excel e cobrança por WhatsApp
 Rode `supabase/09_cadastros.sql`, depois `npm install` (nova dependência: exceljs) e faça o deploy.
+
+## Etapa 10: inscrição tardia, baixa da inscrição, histórico e política de desistência
+Rode `supabase/10_auditoria.sql`. Edite `src/politica.js` (revise o texto com a liderança e preencha o contato).
+As parcelas agora são geradas conforme o mês em que a inscrição é paga: R$ 1.200 divididos entre os meses que faltam até novembro.

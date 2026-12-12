@@ -1,4 +1,4 @@
-import { db, usuarioDoToken } from './_comum.js'
+import { db, usuarioDoToken, registrarAcao } from './_comum.js'
 import { so, cpfOk, nomeOk, telOk, emailOk, ehMenor, idadeNoRetiro } from '../src/validacao.js'
 
 const CAMPOS = ['nome', 'cpf', 'telefone', 'nascimento', 'email', 'restricao_alimentar', 'emergencia_nome', 'emergencia_telefone',
@@ -55,6 +55,7 @@ export default async function handler(req, res) {
 
     const { data: novo, error } = await db.from('inscritos').update(upd).eq('id', id).select().single()
     if (error) throw error
+    await registrarAcao(user, 'editar_cadastro', { inscrito_id: id, detalhes: { campos: Object.keys(upd).filter((k) => !['asaas_customer_id', 'menor_de_idade', 'pode_pagar', 'autorizacao_responsavel'].includes(k)) } })
     res.json({ ok: true, inscrito: novo })
   } catch (e) {
     console.error(e)

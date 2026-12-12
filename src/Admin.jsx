@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { RETIRO } from './App.jsx'
 import Cadastros, { MODELO } from './Cadastros.jsx'
+import Historico from './Historico.jsx'
+import { VALOR_INSCRICAO } from './taxas.js'
 import { Icone, BotaoIcone } from './Icones.jsx'
 import { useCliqueFora } from './useFecharFora.js'
 
@@ -53,7 +55,7 @@ function textoAtraso(i, atrasadas, para) {
 }
 
 // Um inscrito: nome, situação e ícones. O resto abre em caixinhas que fecham ao clicar fora (ou com Esc).
-function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, baixa, verDoc, registrar }) {
+function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, baixa, baixaInscricao, verDoc, registrar }) {
   const ref = useRef(null)
   const [painel, setPainel] = useState(null) // 'parcelas' | 'zap' | 'remover'
   const [form, setForm] = useState({ motivo: MOTIVOS[0], detalhe: '', erro: '', enviando: false })
@@ -107,6 +109,7 @@ function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, 
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {meus.length > 0 && <BotaoIcone icone="lista" rotulo="Ver parcelas e pagamentos" badge={atrasos || null} ativo={painel === 'parcelas'} onClick={() => alternar('parcelas')} />}
+          {!cancelado && i.status === 'cadastrado' && i.pode_pagar && <BotaoIcone icone="dinheiro" rotulo="Registrar o pagamento da inscrição em dinheiro" onClick={() => baixaInscricao(i)} />}
           {!i.pode_pagar && papel === 'admin' && <BotaoIcone icone="desbloquear" rotulo="Liberar o pagamento deste menor" onClick={() => chamar('/api/liberar', { id: i.id })} className="!bg-sol" />}
           {i.autorizacao_arquivo && <BotaoIcone icone="arquivo" rotulo="Abrir a autorização" onClick={() => verDoc(i.autorizacao_arquivo)} />}
           {temCobranca && <BotaoIcone icone="chat" rotulo="Cobrar por WhatsApp" ativo={painel === 'zap'} onClick={() => alternar('zap')} />}
@@ -266,6 +269,7 @@ export default function Admin({ sessao, papel }) {
     if (data) window.open(data.signedUrl, '_blank')
     else setMsg('Não foi possível abrir o documento.')
   }
+  const baixaInscricao = (i) => confirm(`Registrar o pagamento da inscrição (${brl(VALOR_INSCRICAO)}) de ${i.nome} em dinheiro? Isso garante a vaga e gera as parcelas.`) && chamar('/api/baixa', { inscrito_id: i.id })
   const baixa = (p) => confirm(`Registrar o pagamento em dinheiro de ${brl(p.valor)}?`) && chamar('/api/baixa', { pagamento_id: p.id })
 
   if (papel === null) return <main className="px-5 py-8"><p className="mx-auto max-w-3xl">Carregando...</p></main>
@@ -316,14 +320,14 @@ export default function Admin({ sessao, papel }) {
         <h1 className="font-display text-4xl font-extrabold">Painel dos administradores</h1>
         {papel === 'admin' && (
           <div role="tablist" aria-label="Seções do painel" className="mt-4 flex flex-wrap gap-2">
-            {[['inscritos', 'Inscritos e pagamentos'], ['cadastros', 'Cadastros']].map(([k, t]) => (
+            {[['inscritos', 'Inscritos e pagamentos'], ['cadastros', 'Cadastros'], ['historico', 'Histórico']].map(([k, t]) => (
               <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
                 className={`rounded-full border-2 border-ink px-4 py-1.5 font-bold ${aba === k ? 'bg-ink text-white' : 'bg-white'}`}>{t}</button>
             ))}
           </div>
         )}
         {msg && <p role="alert" className="sticky top-16 z-20 mt-3 rounded-xl border-2 border-ink bg-white p-3 font-bold shadow-[4px_4px_0_var(--color-ink)]">{msg}</p>}
-        {aba === 'cadastros' && papel === 'admin' ? <Cadastros sessao={sessao} /> : insc === null ? <p className="mt-6">Carregando...</p> : (
+        {aba === 'historico' && papel === 'admin' ? <Historico /> : aba === 'cadastros' && papel === 'admin' ? <Cadastros sessao={sessao} /> : insc === null ? <p className="mt-6">Carregando...</p> : (
           <>
             <section className="mt-6 rounded-2xl border-2 border-ink bg-white p-4" aria-label="Controle de vagas">
               <p className="font-display text-2xl font-extrabold">{ocupadas} de {RETIRO.vagas} vagas preenchidas</p>
@@ -362,7 +366,7 @@ export default function Admin({ sessao, papel }) {
             {insc.length > 0 && visiveis.length === 0 && <p className="mt-6">Nenhum inscrito encontrado.</p>}
             <ul className="mt-4 grid gap-2">
               {visiveis.map((l) => (
-                <Cartao key={l.i.id} {...l} contatos={contatos} papel={papel} chamar={chamar} baixa={baixa} verDoc={verDoc} registrar={registrar} />
+                <Cartao key={l.i.id} {...l} contatos={contatos} papel={papel} chamar={chamar} baixa={baixa} baixaInscricao={baixaInscricao} verDoc={verDoc} registrar={registrar} />
               ))}
             </ul>
           </>

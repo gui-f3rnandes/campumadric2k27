@@ -31,13 +31,22 @@ const CONFIRMADOS = ['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH']
 const LIMPA = { asaas_payment_id: null, asaas_installment_id: null, link_pagamento: null, forma_escolhida: null, parcelas_cartao: null }
 export const limpar = (id) => db.from('pagamentos').update(LIMPA).eq('id', id)
 
-// 11 parcelas: janeiro a novembro de 2027, todo dia 10 (10 de R$ 109,09 e a última de R$ 109,10)
-const parcelas = (id) =>
-  Array.from({ length: 11 }, (_, i) => ({
-    inscrito_id: id, tipo: 'parcela', numero: i + 1,
-    valor: i < 10 ? 109.09 : 109.1,
-    vencimento: `2027-${String(i + 1).padStart(2, '0')}-10`,
-  }))
+// R$ 1.200 divididos igualmente entre os meses que faltam (todo dia 10, até novembro de 2027).
+// A 1ª parcela vence no mês seguinte ao do pagamento da inscrição; quem paga antes de janeiro começa em janeiro
+// (11 parcelas de R$ 109,09, e a última de R$ 109,10). Inscrição em março: abril a novembro, 8 parcelas de R$ 150.
+// Sem meses sobrando (inscrição em novembro ou depois), gera 1 parcela com vencimento em 3 dias.
+const TOTAL_PARCELAS = 1200
+export function planoParcelas(dataPagamento) { // 'AAAA-MM-DD'
+  const [ano, mes] = dataPagamento.split('-').map(Number)
+  const datas = []
+  if (ano <= 2027) for (let m = ano < 2027 ? 1 : mes + 1; m <= 11; m++) datas.push(`2027-${String(m).padStart(2, '0')}-10`)
+  if (!datas.length) datas.push(hoje(3))
+  const n = datas.length
+  const base = Math.floor((TOTAL_PARCELAS * 100) / n) / 100
+  const ultima = Math.round((TOTAL_PARCELAS - base * (n - 1)) * 100) / 100
+  return datas.map((vencimento, i) => ({ numero: i + 1, valor: i === n - 1 ? ultima : base, vencimento }))
+}
+const parcelas = (id, dataPagamento) => planoParcelas(dataPagamento).map((p) => ({ inscrito_id: id, tipo: 'parcela', ...p }))
 
 // Parcelamento no cartão: só vale como pago quando TODAS as cobranças do parcelamento foram confirmadas
 async function parceladoPago(id) {
@@ -120,7 +129,7 @@ export async function confirmar(pagId, billingType, formaFixa) {
   }
   if (pag.tipo === 'parcela') await cancelarIntegralPendente(pag.inscrito_id)
 
-  if (pag.tipo === 'integral') { // quitou tudo: as 11 parcelas ficam pagas
+  if (pag.tipo === 'integral') { // quitou tudo: as parcelas ficam pagas
     const { data: pend } = await db.from('pagamentos').select('id, asaas_payment_id')
       .eq('inscrito_id', pag.inscrito_id).eq('tipo', 'parcela').neq('status', 'pago')
     for (const p of pend ?? []) if (p.asaas_payment_id) await asaas(`/payments/${p.asaas_payment_id}`, null, 'DELETE').catch(() => {})
@@ -137,7 +146,7 @@ export async function confirmar(pagId, billingType, formaFixa) {
   const { count } = await db.from('pagamentos').select('id', { count: 'exact', head: true })
     .eq('inscrito_id', pag.inscrito_id).eq('tipo', 'parcela')
   if (!count) {
-    const { error: e3 } = await db.from('pagamentos').insert(parcelas(pag.inscrito_id))
+    const { error: e3 } = await db.from('pagamentos').insert(parcelas(pag.inscrito_id, hoje()))
     if (e3) throw e3
   }
 }
@@ -171,7 +180,7 @@ export async function marcarEstorno(id, status, valor) {
   const { lote, linhas } = await aplicar(id, { status, ...extra, ...(valor != null ? { valor_estornado: valor } : {}) })
   if (lote && status === 'estornado') await db.from('lotes_pagamento').update({ status: 'estornado' }).eq('id', id)
   for (const p of linhas) {
-    if (p.tipo === 'integral') { // devolveu o integral: as 11 parcelas pagas por ele também
+    if (p.tipo === 'integral') { // devolveu o integral: as parcelas pagas por ele também
       await db.from('pagamentos').update({ status, ...extra }).eq('inscrito_id', p.inscrito_id).eq('tipo', 'parcela').eq('status', 'pago')
     }
   }
@@ -188,4 +197,13 @@ export async function removerVaga(inscId, motivo) {
   await db.from('pagamentos').update({ status: 'cancelado', lote_id: null, ...LIMPA }).eq('inscrito_id', inscId).in('status', ['pendente', 'atrasado'])
   const { error } = await db.from('inscritos').update({ status: 'cancelado', motivo_cancelamento: motivo, cancelado_em: new Date().toISOString() }).eq('id', inscId)
   if (error) throw error
+}
+
+// Registra quem fez cada ação administrativa (não bloqueia a ação se o registro falhar)
+export async function registrarAcao(user, acao, dados = {}) {
+  const { error } = await db.from('auditoria').insert({
+    admin_id: user.id, admin_email: user.email, acao,
+    inscrito_id: dados.inscrito_id ?? null, pagamento_id: dados.pagamento_id ?? null, detalhes: dados.detalhes ?? null,
+  })
+  if (error) console.error('auditoria', error)
 }

@@ -1,4 +1,4 @@
-import { db, asaas, usuarioDoToken, removerVaga, marcarEstorno } from './_comum.js'
+import { db, asaas, usuarioDoToken, removerVaga, marcarEstorno, registrarAcao } from './_comum.js'
 
 // Devolução de dinheiro (inscrição ou parcelas). Administradores e tesoureiro.
 export default async function handler(req, res) {
@@ -54,6 +54,7 @@ export default async function handler(req, res) {
     await marcarEstorno(registro, status, valor)
     await db.from('pagamentos').update({ motivo_estorno: motivo }).eq(lote ? 'lote_id' : 'id', registro)
     if (req.body?.remover_vaga) await removerVaga(pag.inscrito_id, `Devolução: ${motivo}`)
+    await registrarAcao(user, 'devolucao', { inscrito_id: pag.inscrito_id, pagamento_id: pag.id, detalhes: { tipo: pag.tipo, numero: pag.numero, valor, status, motivo, remover_vaga: !!req.body?.remover_vaga, manual: !!req.body?.manual } })
     res.json({
       ok: true,
       aviso: status === 'estorno_pendente'
