@@ -1,4 +1,4 @@
-import { db, asaas, hoje, usuarioDoToken, confirmar, jaPago, cancelar, limpar, cancelarLote } from './_comum.js'
+import { db, asaas, hoje, usuarioDoToken, confirmar, jaPago, cancelar, limpar, cancelarLote, mensagemErro } from './_comum.js'
 import { ROTULOS, ASAAS_TIPO, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from '../src/taxas.js'
 
 export default async function handler(req, res) {
@@ -57,7 +57,7 @@ export default async function handler(req, res) {
 
       const { data: lote, error: erroLote } = await db.from('lotes_pagamento').insert({ inscrito_id: user.id }).select().single()
       if (erroLote) throw erroLote
-      const { error: erroItens } = await db.from('pagamentos').update({ lote_id: lote.id }).in('id', idsLote)
+      const { error: erroItens } = await db.from('pagamentos').update({ lote_id: lote.id, erro_pagamento: null, erro_em: null }).in('id', idsLote)
       if (erroItens) throw erroItens
 
       const valor = escolhidas.reduce((soma, p) => soma + Number(p.valor), 0)
@@ -141,10 +141,11 @@ export default async function handler(req, res) {
     await db.from('pagamentos').update({
       asaas_payment_id: cob.id, asaas_installment_id: cob.installment ?? null, link_pagamento: cob.invoiceUrl,
       forma_escolhida: forma, valor_cobrado: total, taxa, parcelas_cartao: n > 1 ? n : null,
+      erro_pagamento: null, erro_em: null,
     }).eq('id', pag.id)
     res.json({ url: cob.invoiceUrl })
   } catch (e) {
     console.error(e)
-    res.status(500).json({ erro: 'Não foi possível gerar o pagamento. Tente de novo em instantes.' })
+    res.status(500).json({ erro: mensagemErro(e) })
   }
 }

@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import App from './App.jsx'
 import Area from './Area.jsx'
 import Admin from './Admin.jsx'
+import Navbar from './Navbar.jsx'
 
 const HASH = { area: '#inscricao', admin: '#admin' }
 const inicial = () => (location.hash === HASH.area ? 'area' : location.hash === HASH.admin ? 'admin' : 'site')
@@ -10,7 +11,7 @@ const inicial = () => (location.hash === HASH.area ? 'area' : location.hash === 
 export default function Raiz() {
   const [sessao, setSessao] = useState(undefined)
   const [tela, setTela] = useState(inicial)
-  const [papel, setPapel] = useState(null)
+  const [papel, setPapel] = useState(null) // null = carregando, false = não é administrador
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -26,7 +27,7 @@ export default function Raiz() {
 
   useEffect(() => {
     if (!sessao) return setPapel(null)
-    supabase.from('admins').select('papel').eq('user_id', sessao.user.id).maybeSingle().then((r) => setPapel(r.data?.papel ?? null))
+    supabase.from('admins').select('papel').eq('user_id', sessao.user.id).maybeSingle().then((r) => setPapel(r.data?.papel ?? false))
   }, [sessao])
 
   // Guarda a tela no endereço, para o F5 não voltar à página inicial
@@ -49,10 +50,19 @@ export default function Raiz() {
     await supabase.auth.signOut()
     setTela('site')
   }
+  const ir = (t) => {
+    setTela(t)
+    window.scrollTo({ top: 0 })
+  }
 
   if (sessao === undefined) return null
   const t = sessao ? tela : 'site'
-  if (t === 'area') return <Area sessao={sessao} sair={sair} voltar={() => setTela('site')} abrirAdmin={() => setTela('admin')} papel={papel} />
-  if (t === 'admin') return <Admin sessao={sessao} papel={papel} voltar={() => setTela('site')} />
-  return <App sessao={sessao} entrar={entrar} abrirArea={() => setTela('area')} papel={papel} abrirAdmin={() => setTela('admin')} />
+  return (
+    <>
+      <Navbar sessao={sessao} papel={papel} tela={t} ir={ir} entrar={entrar} sair={sair} />
+      {t === 'area' ? <Area sessao={sessao} />
+        : t === 'admin' ? <Admin sessao={sessao} papel={papel} />
+        : <App />}
+    </>
+  )
 }

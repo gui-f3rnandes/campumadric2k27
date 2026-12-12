@@ -51,3 +51,6 @@ Rode `supabase/06_pagamento_integral.sql` e faça o deploy. Teste no Sandbox com
 
 ## Etapa 8: quitar parcelas atrasadas juntas
 Rode `supabase/07_quitar_parcelas_atrasadas.sql` e faça o deploy. Quando houver duas ou mais parcelas vencidas, o inscrito poderá gerar uma cobrança única para quitá-las todas.
+
+## Etapa 8: navbar, carrossel, vagas, devoluções e pagamentos recusados
+Rode `supabase/08_vagas_estornos.sql`. Para o Asaas avisar recusas, devoluções e contestações, no webhook marque também os eventos: cartão recusado (PAYMENT_CREDIT_CARD_CAPTURE_REFUSED), reprovado na análise de risco (PAYMENT_REPROVED_BY_RISK_ANALYSIS), estorno em andamento (PAYMENT_REFUND_IN_PROGRESS), estornada (PAYMENT_REFUNDED) e chargeback recebido (PAYMENT_CHARGEBACK_REQUESTED).

@@ -110,11 +110,12 @@ async function cancelarIntegralPendente(inscId) {
 export async function confirmar(pagId, billingType, formaFixa) {
   const { data: pag } = await db.from('pagamentos').select('*').eq('id', pagId).maybeSingle()
   if (!pag) return
+  if (['estornado', 'estorno_pendente'].includes(pag.status)) return
   if (pag.asaas_installment_id && !formaFixa && !(await parceladoPago(pag.asaas_installment_id))) return
   const forma = formaFixa ?? FORMAS[billingType] ?? null
   const agora = new Date().toISOString()
   if (pag.status !== 'pago') {
-    const { error } = await db.from('pagamentos').update({ status: 'pago', pago_em: agora, forma }).eq('id', pagId)
+    const { error } = await db.from('pagamentos').update({ status: 'pago', pago_em: agora, forma, erro_pagamento: null, erro_em: null }).eq('id', pagId)
     if (error) throw error
   }
   if (pag.tipo === 'parcela') await cancelarIntegralPendente(pag.inscrito_id)
@@ -139,4 +140,52 @@ export async function confirmar(pagId, billingType, formaFixa) {
     const { error: e3 } = await db.from('pagamentos').insert(parcelas(pag.inscrito_id))
     if (e3) throw e3
   }
+}
+
+// ---------- Erros, devoluções e remoção de vaga ----------
+
+// Mensagem amigável para erros do Asaas (o texto técnico fica só nos logs)
+export function mensagemErro(e) {
+  const t = String(e?.message ?? '')
+  if (/cpf|cnpj/i.test(t)) return 'O CPF do cadastro não foi aceito pelo sistema de pagamentos. Peça a um administrador para corrigir o cadastro.'
+  if (/phone|telefone/i.test(t)) return 'O telefone do cadastro não foi aceito pelo sistema de pagamentos. Peça a um administrador para corrigir o cadastro.'
+  return 'Não foi possível gerar o pagamento. Tente de novo em instantes. Se o erro continuar, avise a organização.'
+}
+
+// Aplica uma alteração ao pagamento (ou a todas as parcelas de uma cobrança conjunta)
+async function aplicar(id, dados) {
+  const { data: lote } = await db.from('lotes_pagamento').select('id').eq('id', id).maybeSingle()
+  const q = db.from('pagamentos').update(dados)
+  const { data } = await (lote ? q.eq('lote_id', id) : q.eq('id', id)).select()
+  return { lote: !!lote, linhas: data ?? [] }
+}
+
+// Pagamento recusado: a cobrança continua aberta para nova tentativa, mas o aviso aparece para o inscrito e para o painel
+export const falhar = (id, motivo) => aplicar(id, { erro_pagamento: motivo, erro_em: new Date().toISOString() })
+
+export const contestar = (id) =>
+  aplicar(id, { status: 'contestado', erro_pagamento: 'Contestação de cartão (chargeback) recebida. A organização vai analisar.', erro_em: new Date().toISOString() })
+
+export async function marcarEstorno(id, status, valor) {
+  const extra = status === 'estornado' ? { estornado_em: new Date().toISOString() } : {}
+  const { lote, linhas } = await aplicar(id, { status, ...extra, ...(valor != null ? { valor_estornado: valor } : {}) })
+  if (lote && status === 'estornado') await db.from('lotes_pagamento').update({ status: 'estornado' }).eq('id', id)
+  for (const p of linhas) {
+    if (p.tipo === 'integral') { // devolveu o integral: as 11 parcelas pagas por ele também
+      await db.from('pagamentos').update({ status, ...extra }).eq('inscrito_id', p.inscrito_id).eq('tipo', 'parcela').eq('status', 'pago')
+    }
+  }
+}
+
+// Remove a vaga: cancela o que está em aberto (inclusive no Asaas) e marca a inscrição como cancelada.
+// O que já foi pago só volta para o inscrito pela devolução.
+export async function removerVaga(inscId, motivo) {
+  const { data: abertos } = await db.from('pagamentos').select('*').eq('inscrito_id', inscId).in('status', ['pendente', 'atrasado'])
+  for (const p of abertos ?? []) if (p.asaas_payment_id) await cancelar(p).catch(() => {})
+  const { data: lotes } = await db.from('lotes_pagamento').select('*').eq('inscrito_id', inscId).eq('status', 'pendente')
+  for (const l of lotes ?? []) if (l.asaas_payment_id) await asaas(`/payments/${l.asaas_payment_id}`, null, 'DELETE').catch(() => {})
+  await db.from('lotes_pagamento').delete().eq('inscrito_id', inscId).eq('status', 'pendente')
+  await db.from('pagamentos').update({ status: 'cancelado', lote_id: null, ...LIMPA }).eq('inscrito_id', inscId).in('status', ['pendente', 'atrasado'])
+  const { error } = await db.from('inscritos').update({ status: 'cancelado', motivo_cancelamento: motivo, cancelado_em: new Date().toISOString() }).eq('id', inscId)
+  if (error) throw error
 }

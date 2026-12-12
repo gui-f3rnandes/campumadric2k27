@@ -82,21 +82,9 @@ function Secao({ titulo, children, className = '' }) {
   )
 }
 
-export default function App({ sessao, entrar, abrirArea, papel, abrirAdmin }) {
+export default function App() {
   return (
     <>
-      <header className="sticky top-0 z-30 border-b-2 border-ink bg-lilas/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3">
-          <span className="font-display text-xl font-extrabold">{RETIRO.nome}</span>
-          <div className="flex items-center gap-4">
-            {papel && <button onClick={abrirAdmin} className="text-sm font-bold underline">Administração</button>}
-            <button onClick={sessao ? abrirArea : entrar} className="rounded-full bg-rosa px-4 py-2 text-sm font-bold text-white shadow-[0_4px_0_var(--color-ink)] transition-transform hover:-translate-y-0.5">
-              {sessao ? 'Minha inscrição' : 'Entrar com Google'}
-            </button>
-          </div>
-        </div>
-      </header>
-
       <main>
         <section className="relative overflow-hidden bg-uva text-white">
           <span className="animate-float absolute -left-10 -top-10 h-48 w-48 rounded-full bg-rosa" />
