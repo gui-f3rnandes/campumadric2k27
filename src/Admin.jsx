@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { RETIRO } from './App.jsx'
+import Cadastros from './Cadastros.jsx'
 
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dia = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '')
@@ -40,14 +41,17 @@ export default function Admin({ sessao, papel }) {
   const [pags, setPags] = useState([])
   const [aberto, setAberto] = useState(null)
   const [busca, setBusca] = useState('')
+  const [aba, setAba] = useState('inscritos')
+  const [contatos, setContatos] = useState([])
   const [msg, setMsg] = useState('')
   const [painel, setPainel] = useState(null) // { tipo: 'remover' | 'devolver', id, motivo, detalhe, valor, remover }
   const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` }
 
   const carregar = async () => {
     try {
-      setInsc(await todas('inscritos', 'id, nome, telefone, status, menor_de_idade, pode_pagar, autorizacao_arquivo, responsavel_telefone, criado_em, motivo_cancelamento'))
+      setInsc(await todas('inscritos', 'id, nome, telefone, status, menor_de_idade, pode_pagar, autorizacao_arquivo, responsavel_telefone, responsavel_nome, criado_em, motivo_cancelamento'))
       setPags(await todas('pagamentos', 'id, inscrito_id, tipo, numero, valor, vencimento, status, forma, valor_cobrado, parcelas_cartao, erro_pagamento, valor_estornado, motivo_estorno, lote_id, pago_em'))
+      try { setContatos(await todas('contatos', 'id, inscrito_id, tipo, criado_em')) } catch { /* tabela ainda não criada */ }
     } catch (e) {
       setMsg('Erro ao carregar: ' + e.message)
       setInsc([])
@@ -71,6 +75,20 @@ export default function Admin({ sessao, papel }) {
       setPainel((p) => p && { ...p, enviando: false, erro: 'Erro de conexão. Tente de novo.' })
     }
     carregar()
+  }
+  // Cobrança de parcelas em atraso por WhatsApp (a mensagem já vai pronta; o contato fica registrado)
+  const primeiroNome = (n = '') => n.trim().split(/\s+/)[0]
+  const zapParcela = (i, atrasadas, para) => {
+    const tel = para === 'responsavel' ? i.responsavel_telefone : i.telefone
+    const dest = para === 'responsavel' ? primeiroNome(i.responsavel_nome) || 'responsável' : primeiroNome(i.nome)
+    const itens = atrasadas.map((p) => `${p.tipo === 'inscricao' ? 'inscrição' : `parcela ${p.numero}`} (${brl(p.valor)}, venceu em ${dia(p.vencimento)})`).join('; ')
+    const total = atrasadas.reduce((t, p) => t + Number(p.valor), 0)
+    const texto = `Olá, ${dest}! Aqui é da organização do Retiro de Jovens 2027. A inscrição de ${primeiroNome(i.nome)} tem ${atrasadas.length === 1 ? '1 pagamento em atraso' : `${atrasadas.length} pagamentos em atraso`}: ${itens}. Total: ${brl(total)}. Para pagar, acesse a área de inscrição: ${location.origin}. Se já pagou, pode desconsiderar esta mensagem.`
+    return `https://wa.me/55${tel}?text=${encodeURIComponent(texto)}`
+  }
+  async function registrarCobranca(id, destinatario) {
+    setContatos((c) => [...c, { id: crypto.randomUUID(), inscrito_id: id, tipo: 'parcela', criado_em: new Date().toISOString() }])
+    await supabase.from('contatos').insert({ inscrito_id: id, canal: 'whatsapp', destinatario, tipo: 'parcela' })
   }
   async function verDoc(caminho) {
     const { data } = await supabase.storage.from('autorizacoes').createSignedUrl(caminho, 300)
@@ -108,8 +126,16 @@ export default function Admin({ sessao, papel }) {
     <main className="px-5 py-8">
       <div className="mx-auto max-w-3xl">
         <h1 className="font-display text-4xl font-extrabold">Painel dos administradores</h1>
+        {papel === 'admin' && (
+          <div role="tablist" aria-label="Seções do painel" className="mt-4 flex flex-wrap gap-2">
+            {[['inscritos', 'Inscritos e pagamentos'], ['cadastros', 'Cadastros']].map(([k, t]) => (
+              <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
+                className={`rounded-full border-2 border-ink px-4 py-1.5 font-bold ${aba === k ? 'bg-ink text-white' : 'bg-white'}`}>{t}</button>
+            ))}
+          </div>
+        )}
         {msg && <p role="alert" className="sticky top-16 z-20 mt-3 rounded-xl border-2 border-ink bg-white p-3 font-bold shadow-[4px_4px_0_var(--color-ink)]">{msg}</p>}
-        {insc === null ? <p className="mt-6">Carregando...</p> : (
+        {aba === 'cadastros' && papel === 'admin' ? <Cadastros sessao={sessao} /> : insc === null ? <p className="mt-6">Carregando...</p> : (
           <>
             <section className="mt-6 rounded-2xl border-2 border-ink bg-white p-4" aria-label="Controle de vagas">
               <p className="font-display text-2xl font-extrabold">{ocupadas} de {RETIRO.vagas} vagas preenchidas</p>
@@ -143,7 +169,9 @@ export default function Admin({ sessao, papel }) {
                 const meus = pags.filter((p) => p.inscrito_id === i.id && p.tipo !== 'integral')
                 const quit = pags.find((p) => p.inscrito_id === i.id && p.tipo === 'integral' && p.status === 'pago')
                 const integralDevolvido = pags.find((p) => p.inscrito_id === i.id && p.tipo === 'integral' && ['estornado', 'estorno_pendente'].includes(p.status))
-                const atrasos = meus.filter((p) => ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje()).length
+                const atrasadasLista = meus.filter((p) => ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje())
+                const atrasos = atrasadasLista.length
+                const cobrancas = contatos.filter((c) => c.inscrito_id === i.id && c.tipo === 'parcela').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
                 const problemas = meus.filter((p) => p.erro_pagamento).length
                 return (
                   <li key={i.id} className={`rounded-xl border-2 border-ink px-4 py-3 ${i.status === 'cancelado' ? 'bg-ink/10' : 'bg-white'}`}>
@@ -156,6 +184,7 @@ export default function Admin({ sessao, papel }) {
                           {i.menor_de_idade && (i.pode_pagar ? ', menor liberado' : i.autorizacao_arquivo ? ', menor aguardando liberação' : ', menor sem autorização enviada')}
                           {atrasos > 0 && `. ${atrasos} em atraso${atrasos >= 3 ? ' (regra de cancelamento atingida)' : ''}`}
                           {problemas > 0 && '. Pagamento com problema'}
+                          {atrasos > 0 && cobrancas.length > 0 && `. Cobrado por WhatsApp ${cobrancas.length}x (último: ${new Date(cobrancas[0].criado_em).toLocaleDateString('pt-BR')})`}
                           {quit && `. Quitou tudo de uma vez (${quit.forma}${quit.parcelas_cartao ? ` em ${quit.parcelas_cartao}x` : ''})`}
                           {integralDevolvido && '. Pagamento integral devolvido'}
                         </small>
@@ -165,6 +194,12 @@ export default function Admin({ sessao, papel }) {
                         {i.autorizacao_arquivo && <button onClick={() => verDoc(i.autorizacao_arquivo)} className={botao}>Ver autorização</button>}
                         {i.menor_de_idade && !i.autorizacao_arquivo && i.responsavel_telefone && <a href={zap(i.responsavel_telefone, i.nome)} target="_blank" rel="noreferrer" className={botao}>WhatsApp do responsável</a>}
                         {i.menor_de_idade && !i.autorizacao_arquivo && <a href={zap(i.telefone, i.nome)} target="_blank" rel="noreferrer" className={botao}>WhatsApp do jovem</a>}
+                        {i.status !== 'cancelado' && atrasos > 0 && i.telefone && (
+                          <a href={zapParcela(i, atrasadasLista, 'jovem')} onClick={() => registrarCobranca(i.id, 'jovem')} target="_blank" rel="noreferrer" className={botao}>Cobrar atraso no WhatsApp</a>
+                        )}
+                        {i.status !== 'cancelado' && atrasos > 0 && i.menor_de_idade && i.responsavel_telefone && (
+                          <a href={zapParcela(i, atrasadasLista, 'responsavel')} onClick={() => registrarCobranca(i.id, 'responsavel')} target="_blank" rel="noreferrer" className={botao}>Cobrar atraso: responsável</a>
+                        )}
                         {!i.pode_pagar && papel === 'admin' && <button onClick={() => chamar('/api/liberar', { id: i.id })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white">Liberar</button>}
                         {i.status !== 'cancelado' && papel === 'admin' && (
                           <button onClick={() => setPainel({ tipo: 'remover', id: i.id, motivo: MOTIVOS[0], detalhe: '' })} className={botao}>Remover vaga</button>

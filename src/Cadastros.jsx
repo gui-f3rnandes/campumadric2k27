@@ -1,0 +1,255 @@
+import { useEffect, useMemo, useState } from 'react'
+import { supabase } from './supabase'
+import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
+import { so, cpfMask, telMask, pendencias, idadeNoRetiro, ehMenor } from './validacao.js'
+
+const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10)
+const dia = (d) => (d ? d.split('-').reverse().join('/') : '')
+const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const normalizar = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const primeiro = (n = '') => n.trim().split(/\s+/)[0]
+const botao = 'rounded-full border-2 border-ink px-3 py-1 font-bold'
+const campoCls = 'mt-1 w-full rounded-lg border-2 border-ink bg-white px-2 py-1'
+const SITUACAO = { cadastrado: 'Cadastrado', vaga_garantida: 'Vaga garantida', cancelado: 'Vaga removida' }
+const MODELO = 'Olá, {destinatario}! Aqui é da organização do Retiro de Jovens 2027. Falta a autorização assinada pelo responsável de {nome}. Você pode enviar a foto ou o PDF por aqui ou anexar na área de inscrição: {link}'
+
+async function todas(tabela, colunas) {
+  let tudo = [], de = 0
+  for (;;) {
+    const { data, error } = await supabase.from(tabela).select(colunas).order('id').range(de, de + 999)
+    if (error) throw error
+    tudo = tudo.concat(data)
+    if (data.length < 1000) return tudo
+    de += 1000
+  }
+}
+
+// Campos editáveis: [chave, rótulo, tipo do input, máscara]
+const CAMPOS = [
+  ['nome', 'Nome completo', 'text'], ['cpf', 'CPF', 'text', cpfMask], ['telefone', 'Telefone', 'tel', telMask],
+  ['nascimento', 'Data de nascimento', 'date'], ['email', 'E-mail', 'email'], ['restricao_alimentar', 'Restrição alimentar', 'text'],
+  ['emergencia_nome', 'Contato de emergência: nome', 'text'], ['emergencia_telefone', 'Contato de emergência: telefone', 'tel', telMask],
+]
+const CAMPOS_RESP = [
+  ['responsavel_nome', 'Responsável: nome', 'text'], ['responsavel_telefone', 'Responsável: telefone', 'tel', telMask],
+  ['responsavel_email', 'Responsável: e-mail', 'email'],
+]
+
+export default function Cadastros({ sessao }) {
+  const [lista, setLista] = useState(null)
+  const [pags, setPags] = useState([])
+  const [contatos, setContatos] = useState([])
+  const [busca, setBusca] = useState('')
+  const [filtro, setFiltro] = useState('todos')
+  const [aberto, setAberto] = useState(null)
+  const [edit, setEdit] = useState(null)
+  const [msg, setMsg] = useState('')
+  const [modelo, setModelo] = useState(() => { try { return localStorage.getItem('modeloZap') || MODELO } catch { return MODELO } })
+  useEffect(() => { try { localStorage.setItem('modeloZap', modelo) } catch { /* sem armazenamento */ } }, [modelo])
+
+  const carregar = async () => {
+    try {
+      setLista(await todas('inscritos', '*'))
+      setPags(await todas('pagamentos', 'id, inscrito_id, tipo, status, vencimento'))
+      try { setContatos(await todas('contatos', 'id, inscrito_id, destinatario, tipo, criado_em')) } catch { /* tabela ainda não criada */ }
+    } catch (e) {
+      setMsg('Erro ao carregar: ' + e.message)
+      setLista([])
+    }
+  }
+  useEffect(() => { carregar() }, [])
+
+  const repetidos = useMemo(() => {
+    const c = {}
+    ;(lista ?? []).forEach((i) => { c[i.cpf] = (c[i.cpf] ?? 0) + 1 })
+    return new Set(Object.keys(c).filter((k) => c[k] > 1))
+  }, [lista])
+  const linhas = useMemo(() => (lista ?? []).map((i) => ({ i, pend: pendencias(i, repetidos) })), [lista, repetidos])
+
+  const termo = normalizar(busca.trim()), numeros = so(busca)
+  const visiveis = linhas.filter(({ i, pend }) => {
+    if (filtro === 'pendencias' && !pend.length) return false
+    if (filtro === 'completos' && pend.length) return false
+    if (filtro === 'sem-autorizacao' && !(i.menor_de_idade && !i.autorizacao_arquivo)) return false
+    return !termo || normalizar(`${i.nome} ${i.email ?? ''}`).includes(termo) || (numeros && `${i.cpf}${i.telefone}`.includes(numeros))
+  })
+  const comPend = linhas.filter((l) => l.pend.length).length
+  const semAut = linhas.filter(({ i }) => i.menor_de_idade && !i.autorizacao_arquivo).length
+
+  const contatosDe = (id) => contatos.filter((c) => c.inscrito_id === id && c.tipo === 'autorizacao').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+  const linkZap = (i, para) => {
+    const tel = para === 'responsavel' ? i.responsavel_telefone : i.telefone
+    const dest = para === 'responsavel' ? primeiro(i.responsavel_nome) || 'responsável' : primeiro(i.nome)
+    const texto = modelo.replaceAll('{destinatario}', dest).replaceAll('{nome}', primeiro(i.nome)).replaceAll('{link}', location.origin)
+    return `https://wa.me/55${so(tel)}?text=${encodeURIComponent(texto)}`
+  }
+  async function registrar(i, destinatario) { // anota o contato (quem cobrou e quando) ao abrir o WhatsApp
+    setContatos((c) => [...c, { id: crypto.randomUUID(), inscrito_id: i.id, destinatario, tipo: 'autorizacao', criado_em: new Date().toISOString() }])
+    await supabase.from('contatos').insert({ inscrito_id: i.id, canal: 'whatsapp', destinatario, tipo: 'autorizacao' })
+  }
+
+  const abrirEdicao = (i) => {
+    const dados = {}
+    ;[...CAMPOS, ...CAMPOS_RESP].forEach(([k, , , m]) => { dados[k] = m ? m(i[k] ?? '') : (i[k] ?? '') })
+    setEdit({ id: i.id, dados, orig: { ...dados }, arq: null, enviando: false, erro: '' })
+  }
+  const setCampo = (k, m) => (e) => setEdit({ ...edit, dados: { ...edit.dados, [k]: m ? m(e.target.value) : e.target.value } })
+  async function salvar() {
+    setEdit((e) => ({ ...e, enviando: true, erro: '' }))
+    try {
+      const campos = {}
+      for (const k of Object.keys(edit.dados)) if (edit.dados[k] !== edit.orig[k]) campos[k] = edit.dados[k]
+      if (edit.arq) {
+        const er = arquivoErro(edit.arq)
+        if (er) throw new Error(er)
+        campos.autorizacao_arquivo = await enviarAutorizacao(edit.id, edit.arq)
+      }
+      if (!Object.keys(campos).length) return setEdit(null)
+      const r = await fetch('/api/cadastro', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` },
+        body: JSON.stringify({ id: edit.id, campos }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.erro ?? 'Erro ao salvar.')
+      setEdit(null)
+      setMsg('Cadastro atualizado.')
+      carregar()
+    } catch (er) {
+      setEdit((e) => e && { ...e, enviando: false, erro: er.message })
+    }
+  }
+  async function verDoc(caminho) {
+    const { data } = await supabase.storage.from('autorizacoes').createSignedUrl(caminho, 300)
+    if (data) window.open(data.signedUrl, '_blank')
+    else setMsg('Não foi possível abrir o documento.')
+  }
+
+  async function exportar() { // gera a planilha do Excel no próprio navegador (respeita a busca e o filtro)
+    setMsg('Gerando a planilha...')
+    try {
+      const { default: ExcelJS } = await import('exceljs')
+      const wb = new ExcelJS.Workbook()
+      const ws = wb.addWorksheet('Inscritos')
+      const colunas = [
+        ['Nome', 34], ['CPF', 16], ['Nascimento', 13], ['Idade no retiro', 10], ['Telefone', 16], ['E-mail', 30], ['Restrição alimentar', 28],
+        ['Contato de emergência', 28], ['Telefone de emergência', 17], ['Menor de idade', 10], ['Responsável', 28], ['Telefone do responsável', 17],
+        ['E-mail do responsável', 30], ['Autorização enviada', 12], ['Liberado para pagar', 12], ['Situação', 16], ['Inscrição paga', 11],
+        ['Parcelas pagas', 10], ['Parcelas em atraso', 11], ['Pendências do cadastro', 44], ['Cadastrado em', 14],
+      ]
+      ws.columns = colunas.map(([header, width]) => ({ header, width }))
+      visiveis.forEach(({ i, pend }) => {
+        const meus = pags.filter((p) => p.inscrito_id === i.id)
+        const parc = meus.filter((p) => p.tipo === 'parcela')
+        ws.addRow([
+          i.nome, cpfMask(i.cpf), i.nascimento ? new Date(i.nascimento + 'T12:00:00') : '', idadeNoRetiro(i.nascimento ?? '') ?? '', telMask(i.telefone ?? ''),
+          i.email ?? '', i.restricao_alimentar ?? '', i.emergencia_nome ?? '', telMask(i.emergencia_telefone ?? ''), i.menor_de_idade ? 'Sim' : 'Não',
+          i.responsavel_nome ?? '', telMask(i.responsavel_telefone ?? ''), i.responsavel_email ?? '', i.autorizacao_arquivo ? 'Sim' : 'Não',
+          i.pode_pagar ? 'Sim' : 'Não', SITUACAO[i.status] ?? i.status, meus.some((p) => p.tipo === 'inscricao' && p.status === 'pago') ? 'Sim' : 'Não',
+          parc.filter((p) => p.status === 'pago').length,
+          parc.filter((p) => ['pendente', 'atrasado'].includes(p.status) && p.vencimento && p.vencimento < hoje()).length,
+          pend.join('; '), new Date(i.criado_em),
+        ])
+      })
+      ws.getColumn(3).numFmt = 'dd/mm/yyyy'
+      ws.getColumn(21).numFmt = 'dd/mm/yyyy'
+      ws.getRow(1).font = { bold: true }
+      ws.views = [{ state: 'frozen', ySplit: 1 }]
+      ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: colunas.length } }
+      const buf = await wb.xlsx.writeBuffer()
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `inscritos-retiro-2027-${hoje()}.xlsx`
+      a.click()
+      URL.revokeObjectURL(url)
+      setMsg(`Planilha gerada com ${visiveis.length} inscritos. Ela contém dados pessoais (CPF e telefones): guarde com cuidado.`)
+    } catch (e) {
+      setMsg('Não foi possível gerar a planilha: ' + e.message)
+    }
+  }
+
+  if (lista === null) return <p className="mt-6">Carregando...</p>
+  return (
+    <section className="mt-6" aria-label="Cadastros">
+      {msg && <p role="alert" className="sticky top-16 z-20 mb-3 rounded-xl border-2 border-ink bg-white p-3 font-bold shadow-[4px_4px_0_var(--color-ink)]">{msg}</p>}
+      <p>{lista.length} cadastros: {lista.length - comPend} completos, {comPend} com pendências e {semAut} menores sem autorização.</p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 font-bold">Procurar
+          <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, e-mail, CPF ou telefone" className="w-64 rounded-xl border-2 border-ink bg-white px-3 py-2 font-normal" />
+        </label>
+        <label className="grid gap-1 font-bold">Mostrar
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className="rounded-xl border-2 border-ink bg-white px-3 py-2 font-normal">
+            <option value="todos">Todos</option><option value="pendencias">Com pendências</option>
+            <option value="completos">Completos</option><option value="sem-autorizacao">Menores sem autorização</option>
+          </select>
+        </label>
+        <button onClick={exportar} className="rounded-full bg-rosa px-4 py-2 font-bold text-white shadow-[0_4px_0_var(--color-ink)]">Exportar para Excel ({visiveis.length})</button>
+      </div>
+      <details className="mt-4 rounded-xl border-2 border-ink bg-white p-3">
+        <summary className="cursor-pointer font-bold">Mensagem de WhatsApp para cobrar a autorização</summary>
+        <p className="mt-2 text-sm">Use {'{destinatario}'}, {'{nome}'} e {'{link}'}. A mensagem fica salva neste navegador.</p>
+        <textarea value={modelo} onChange={(e) => setModelo(e.target.value)} rows={4} maxLength={500} className="mt-2 w-full rounded-lg border-2 border-ink p-2" />
+        <button onClick={() => setModelo(MODELO)} className={`mt-2 ${botao}`}>Restaurar modelo padrão</button>
+      </details>
+      {visiveis.length === 0 && <p className="mt-6">Nenhum cadastro encontrado.</p>}
+      <ul className="mt-6 grid gap-3">
+        {visiveis.map(({ i, pend }) => {
+          const cont = contatosDe(i.id)
+          const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
+          return (
+            <li key={i.id} className="rounded-xl border-2 border-ink bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  <b>{i.nome}</b>{' '}
+                  <small>{SITUACAO[i.status]}{i.menor_de_idade ? ', menor de idade' : ''}. {pend.length ? `${pend.length} pendência${pend.length > 1 ? 's' : ''}` : 'Cadastro completo'}</small>
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  <button onClick={() => setAberto(aberto === i.id ? null : i.id)} className={botao}>{aberto === i.id ? 'Esconder dados' : 'Ver dados'}</button>
+                  <button onClick={() => abrirEdicao(i)} className={botao}>Editar</button>
+                  {i.autorizacao_arquivo && <button onClick={() => verDoc(i.autorizacao_arquivo)} className={botao}>Ver autorização</button>}
+                  {semDoc && i.responsavel_telefone && <a href={linkZap(i, 'responsavel')} onClick={() => registrar(i, 'responsavel')} target="_blank" rel="noreferrer" className={botao}>WhatsApp do responsável</a>}
+                  {semDoc && <a href={linkZap(i, 'jovem')} onClick={() => registrar(i, 'jovem')} target="_blank" rel="noreferrer" className={botao}>WhatsApp do jovem</a>}
+                </span>
+              </div>
+              {pend.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-2 text-xs" aria-label="Pendências">
+                  {pend.map((t) => <li key={t} className="rounded-full border-2 border-ink bg-sol px-2 py-0.5 font-bold">{t}</li>)}
+                </ul>
+              )}
+              {semDoc && <p className="mt-2 text-xs">{cont.length ? `Cobrado ${cont.length} vez${cont.length > 1 ? 'es' : ''}. Último contato: ${quando(cont[0].criado_em)} (${cont[0].destinatario === 'responsavel' ? 'responsável' : 'jovem'}).` : 'Ainda não foi cobrado.'}</p>}
+              {aberto === i.id && (
+                <dl className="mt-3 grid gap-x-4 gap-y-1 border-t-2 border-ink pt-3 text-sm sm:grid-cols-2">
+                  {[['CPF', cpfMask(i.cpf)], ['Telefone', telMask(i.telefone ?? '')], ['Nascimento', `${dia(i.nascimento)} (${idadeNoRetiro(i.nascimento ?? '') ?? '?'} anos no retiro)`], ['E-mail', i.email],
+                    ['Restrição alimentar', i.restricao_alimentar || 'Nenhuma'], ['Emergência', `${i.emergencia_nome ?? ''} ${telMask(i.emergencia_telefone ?? '')}`],
+                    ...(i.menor_de_idade ? [['Responsável', `${i.responsavel_nome ?? ''} ${telMask(i.responsavel_telefone ?? '')}`], ['E-mail do responsável', i.responsavel_email]] : []),
+                  ].map(([t, v]) => <div key={t}><dt className="inline font-bold">{t}: </dt><dd className="inline">{v || '(vazio)'}</dd></div>)}
+                </dl>
+              )}
+              {edit?.id === i.id && (
+                <div className="mt-3 grid gap-3 rounded-xl bg-sol/40 p-3 sm:grid-cols-2">
+                  {[...CAMPOS, ...(ehMenor(edit.dados.nascimento) ? CAMPOS_RESP : [])].map(([k, r, tipo, m]) => (
+                    <label key={k} className="text-sm font-bold">{r}
+                      <input type={tipo} value={edit.dados[k]} onChange={setCampo(k, m)} maxLength={k === 'restricao_alimentar' ? 200 : 120} className={campoCls + ' font-normal'} />
+                    </label>
+                  ))}
+                  {ehMenor(edit.dados.nascimento) && (
+                    <div className="grid gap-1 sm:col-span-2">
+                      <span className="text-sm font-bold">Anexar a autorização (papel entregue na igreja, PDF, JPG ou PNG)</span>
+                      <Arquivo arquivo={edit.arq} aoEscolher={(arq) => setEdit({ ...edit, arq })} />
+                    </div>
+                  )}
+                  {edit.erro && <p role="alert" className="font-bold text-rosa sm:col-span-2">{edit.erro}</p>}
+                  <div className="flex gap-2 sm:col-span-2">
+                    <button disabled={edit.enviando} onClick={salvar} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{edit.enviando ? 'Salvando...' : 'Salvar alterações'}</button>
+                    <button onClick={() => setEdit(null)} className={botao}>Cancelar</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
