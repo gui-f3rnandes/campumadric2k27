@@ -26,7 +26,7 @@ export async function usuarioDoToken(req) {
   return data?.user ?? null
 }
 
-const FORMAS = { PIX: 'pix', BOLETO: 'boleto', CREDIT_CARD: 'cartao' }
+const FORMAS = { PIX: 'pix', BOLETO: 'boleto', CREDIT_CARD: 'cartao', RECEIVED_IN_CASH: 'dinheiro' }
 const CONFIRMADOS = ['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH']
 const LIMPA = { asaas_payment_id: null, asaas_installment_id: null, link_pagamento: null, forma_escolhida: null, parcelas_cartao: null }
 export const limpar = (id) => db.from('pagamentos').update(LIMPA).eq('id', id)

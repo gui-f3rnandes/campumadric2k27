@@ -22,7 +22,15 @@ export default async function handler(req, res) {
     const idAsaas = lote ? lote.asaas_payment_id : pag.asaas_payment_id
     const registro = lote ? lote.id : pag.id
     let status = 'estornado'
-    if (pag.forma !== 'dinheiro') { // dinheiro vivo: a devolução é feita em mãos e só registrada aqui
+    let emDinheiro = pag.forma === 'dinheiro'
+    if (idAsaas && !pag.asaas_installment_id) { // recebimento marcado como "em dinheiro" no Asaas não tem estorno: desfaz-se a confirmação
+      const c = await asaas(`/payments/${idAsaas}`)
+      emDinheiro = c.billingType === 'RECEIVED_IN_CASH' || c.status === 'RECEIVED_IN_CASH'
+    }
+    if (idAsaas && emDinheiro) {
+      await asaas(`/payments/${idAsaas}/undoReceivedInCash`, {})
+      await asaas(`/payments/${idAsaas}`, null, 'DELETE').catch(() => {}) // a cobrança volta a ficar em aberto: remove para ninguém pagar de novo
+    } else if (!emDinheiro) {
       if (!idAsaas) return res.status(400).json({ erro: 'Esta parcela foi paga dentro do pagamento integral. Devolva pelo pagamento integral.' })
       const forma = lote?.forma_escolhida ?? pag.forma_escolhida ?? pag.forma
       if (forma === 'boleto') {
@@ -41,7 +49,7 @@ export default async function handler(req, res) {
       ok: true,
       aviso: status === 'estorno_pendente'
         ? 'Devolução de boleto iniciada: o pagador precisa informar os dados bancários pelo Asaas.'
-        : pag.forma === 'dinheiro' ? 'Devolução registrada. Lembre de devolver o dinheiro em mãos.' : '',
+        : emDinheiro ? (idAsaas ? 'Recebimento em dinheiro desfeito no Asaas (não houve movimentação de saldo).' : 'Devolução registrada. Lembre de devolver o dinheiro em mãos.') : '',
     })
   } catch (e) {
     console.error(e)

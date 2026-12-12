@@ -52,10 +52,19 @@ export default function Admin({ sessao, papel }) {
 
   async function chamar(url, corpo) {
     setMsg('')
-    const r = await fetch(url, { method: 'POST', headers: auth, body: JSON.stringify(corpo) })
-    const j = await r.json().catch(() => ({}))
-    if (!r.ok) setMsg(j.erro ?? 'Erro.')
-    else { setMsg(j.aviso ?? ''); setPainel(null) }
+    setPainel((p) => p && { ...p, enviando: true, erro: '' })
+    try {
+      const r = await fetch(url, { method: 'POST', headers: auth, body: JSON.stringify(corpo) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) {
+        const e = j.erro ?? 'Erro.'
+        setMsg(e)
+        setPainel((p) => p && { ...p, enviando: false, erro: e })
+      } else { setMsg(j.aviso || 'Feito.'); setPainel(null) }
+    } catch {
+      setMsg('Erro de conexão. Tente de novo.')
+      setPainel((p) => p && { ...p, enviando: false, erro: 'Erro de conexão. Tente de novo.' })
+    }
     carregar()
   }
   async function verDoc(caminho) {
@@ -94,7 +103,7 @@ export default function Admin({ sessao, papel }) {
     <main className="px-5 py-8">
       <div className="mx-auto max-w-3xl">
         <h1 className="font-display text-4xl font-extrabold">Painel dos administradores</h1>
-        {msg && <p role="alert" className="mt-3 font-bold text-rosa">{msg}</p>}
+        {msg && <p role="alert" className="sticky top-16 z-20 mt-3 rounded-xl border-2 border-ink bg-white p-3 font-bold shadow-[4px_4px_0_var(--color-ink)]">{msg}</p>}
         {insc === null ? <p className="mt-6">Carregando...</p> : (
           <>
             <section className="mt-6 rounded-2xl border-2 border-ink bg-white p-4" aria-label="Controle de vagas">
@@ -164,8 +173,9 @@ export default function Admin({ sessao, papel }) {
                           {MOTIVOS.map((m) => <option key={m}>{m}</option>)}
                         </select>
                         <input aria-label="Detalhes" value={painel.detalhe} onChange={campo('detalhe')} maxLength={150} placeholder="Detalhes (opcional)" className={campoCls} />
+                        {painel.erro && <p role="alert" className="font-bold text-rosa">{painel.erro}</p>}
                         <div className="flex gap-2">
-                          <button onClick={() => chamar('/api/remover-vaga', { id: i.id, motivo: painel.detalhe ? `${painel.motivo}: ${painel.detalhe}` : painel.motivo })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white">Confirmar remoção</button>
+                          <button disabled={painel.enviando} onClick={() => chamar('/api/remover-vaga', { id: i.id, motivo: painel.detalhe ? `${painel.motivo}: ${painel.detalhe}` : painel.motivo })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar remoção'}</button>
                           <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
                         </div>
                       </div>
@@ -207,8 +217,9 @@ export default function Admin({ sessao, papel }) {
                                     <label className="flex gap-2"><input type="checkbox" checked={painel.remover} onChange={campo('remover')} /> Remover a vaga também</label>
                                   )}
                                   <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). Boleto depende de o pagador informar os dados bancários. As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
+                                  {painel.erro && <p role="alert" className="font-bold text-rosa">{painel.erro}</p>}
                                   <div className="flex gap-2">
-                                    <button onClick={() => chamar('/api/estornar', { pagamento_id: p.id, valor: Number(painel.valor), motivo: painel.motivo, remover_vaga: painel.remover })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white">Confirmar devolução</button>
+                                    <button disabled={painel.enviando} onClick={() => chamar('/api/estornar', { pagamento_id: p.id, valor: Number(painel.valor), motivo: painel.motivo, remover_vaga: painel.remover })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>
                                     <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
                                   </div>
                                 </div>
