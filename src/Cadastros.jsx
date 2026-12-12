@@ -13,7 +13,7 @@ const primeiro = (n = '') => n.trim().split(/\s+/)[0]
 const botao = 'rounded-full border-2 border-ink px-3 py-1 font-bold'
 const campoCls = 'mt-1 w-full rounded-lg border-2 border-ink bg-white px-2 py-1'
 const SITUACAO = { cadastrado: 'Cadastrado', vaga_garantida: 'Vaga garantida', cancelado: 'Vaga removida' }
-const MODELO = 'Olá, {destinatario}! Aqui é da organização do Retiro de Jovens 2027. Falta a autorização assinada pelo responsável de {nome}. Você pode enviar a foto ou o PDF por aqui ou anexar na área de inscrição: {link}'
+export const MODELO = 'Olá, {destinatario}! Aqui é da organização do Retiro de Jovens 2027. Falta a autorização assinada pelo responsável de {nome}. Você pode enviar a foto ou o PDF por aqui ou anexar na área de inscrição: {link}'
 
 async function todas(tabela, colunas) {
   let tudo = [], de = 0

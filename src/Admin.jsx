@@ -1,25 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { RETIRO } from './App.jsx'
-import Cadastros from './Cadastros.jsx'
+import Cadastros, { MODELO } from './Cadastros.jsx'
+import { Icone, BotaoIcone } from './Icones.jsx'
+import { useCliqueFora } from './useFecharFora.js'
 
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dia = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '')
 const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10)
 const normalizar = (texto = '') => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const primeiroNome = (n = '') => n.trim().split(/\s+/)[0]
 const ABERTA = ['pendente', 'atrasado']
 const MOTIVOS = ['Desistência', 'Inadimplência', 'Outro']
 const STATUS = {
   pago: 'Pago', pendente: 'Pendente', atrasado: 'Em atraso', cancelado: 'Cancelada',
   estorno_pendente: 'Devolução em andamento', estornado: 'Devolvido', contestado: 'Contestado (chargeback)',
 }
+const ROTULO = { cadastrado: 'Cadastrado', vaga_garantida: 'Vaga garantida', cancelado: 'Vaga removida' }
 const botao = 'rounded-full border-2 border-ink px-3 py-1 font-bold'
 const campoCls = 'rounded-lg border-2 border-ink bg-white px-2 py-1'
+const pop = 'absolute right-3 top-14 z-10 w-80 max-w-[85vw] rounded-xl border-2 border-ink bg-white p-3 text-sm shadow-[4px_4px_0_var(--color-ink)]'
+const linhaZap = 'mt-1 flex items-center gap-2 rounded-lg border-2 border-ink px-2 py-1.5 font-bold hover:bg-sol'
 
 // Valor sugerido na devolução: o valor da parcela, sem a taxa. No dia do pagamento o Asaas só aceita
 // devolver o total pago, então nesse caso a sugestão é o total (com a taxa).
 const diaBR = (iso) => new Date(new Date(iso).getTime() - 3 * 36e5).toISOString().slice(0, 10)
 const valorPadrao = (p) => (p.valor_cobrado == null || (p.pago_em && diaBR(p.pago_em) < hoje()) ? p.valor : p.valor_cobrado)
+const modeloAutorizacao = () => { try { return localStorage.getItem('modeloZap') || MODELO } catch { return MODELO } }
 
 // Busca todas as linhas, em páginas de 1000 (limite padrão do Supabase)
 async function todas(tabela, colunas) {
@@ -33,18 +40,191 @@ async function todas(tabela, colunas) {
   }
 }
 
-const zap = (tel, nome) =>
-  `https://wa.me/55${tel}?text=${encodeURIComponent(`Olá! Aqui é da organização do Retiro de Jovens 2027. Falta a autorização assinada pelo responsável de ${nome}. Pode enviar por aqui ou anexar na área de inscrição: ${location.origin}`)}`
+const linkZap = (tel, texto) => `https://wa.me/55${tel}?text=${encodeURIComponent(texto)}`
+function textoAutorizacao(i, para) {
+  const dest = para === 'responsavel' ? primeiroNome(i.responsavel_nome) || 'responsável' : primeiroNome(i.nome)
+  return modeloAutorizacao().replaceAll('{destinatario}', dest).replaceAll('{nome}', primeiroNome(i.nome)).replaceAll('{link}', location.origin)
+}
+function textoAtraso(i, atrasadas, para) {
+  const dest = para === 'responsavel' ? primeiroNome(i.responsavel_nome) || 'responsável' : primeiroNome(i.nome)
+  const itens = atrasadas.map((p) => `${p.tipo === 'inscricao' ? 'inscrição' : `parcela ${p.numero}`} (${brl(p.valor)}, venceu em ${dia(p.vencimento)})`).join('; ')
+  const total = atrasadas.reduce((t, p) => t + Number(p.valor), 0)
+  return `Olá, ${dest}! Aqui é da organização do Retiro de Jovens 2027. A inscrição de ${primeiroNome(i.nome)} tem ${atrasadas.length === 1 ? '1 pagamento em atraso' : `${atrasadas.length} pagamentos em atraso`}: ${itens}. Total: ${brl(total)}. Para pagar, acesse a área de inscrição: ${location.origin}. Se já pagou, pode desconsiderar esta mensagem.`
+}
+
+// Um inscrito: nome, situação e ícones. O resto abre em caixinhas que fecham ao clicar fora (ou com Esc).
+function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, baixa, verDoc, registrar }) {
+  const ref = useRef(null)
+  const [painel, setPainel] = useState(null) // 'parcelas' | 'zap' | 'remover'
+  const [form, setForm] = useState({ motivo: MOTIVOS[0], detalhe: '', erro: '', enviando: false })
+  const [dev, setDev] = useState(null) // devolução aberta dentro das parcelas
+  const alternar = (nome) => setPainel(painel === nome ? null : nome)
+
+  useCliqueFora(ref, !!painel, () => {
+    if (form.enviando || dev?.enviando) return
+    if (dev?.motivo.trim() || (painel === 'remover' && form.detalhe.trim())) return // não perde o que foi digitado
+    setPainel(null)
+    setDev(null)
+  })
+
+  const atrasos = atrasadas.length
+  const problemas = meus.filter((p) => p.erro_pagamento).length
+  const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
+  const cobrancas = contatos.filter((c) => c.inscrito_id === i.id && c.tipo === 'parcela').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+  const cancelado = i.status === 'cancelado'
+  const temCobranca = !cancelado && (atrasos > 0 || semDoc)
+  const linha = [
+    ROTULO[i.status] + (cancelado && i.motivo_cancelamento ? ` (${i.motivo_cancelamento})` : ''),
+    i.menor_de_idade ? (i.pode_pagar ? 'menor liberado' : i.autorizacao_arquivo ? 'menor aguardando liberação' : 'menor sem autorização enviada') : null,
+    quit ? `quitou tudo de uma vez (${quit.forma}${quit.parcelas_cartao ? ` em ${quit.parcelas_cartao}x` : ''})` : null,
+    devolvido ? 'pagamento integral devolvido' : null,
+  ].filter(Boolean).join(', ')
+
+  async function confirmarRemocao() {
+    setForm((f) => ({ ...f, enviando: true, erro: '' }))
+    const r = await chamar('/api/remover-vaga', { id: i.id, motivo: form.detalhe ? `${form.motivo}: ${form.detalhe}` : form.motivo })
+    if (r.ok) setPainel(null)
+    else setForm((f) => ({ ...f, enviando: false, erro: r.erro }))
+  }
+  async function confirmarDevolucao(p) {
+    setDev((d) => ({ ...d, enviando: true, erro: '' }))
+    const r = await chamar('/api/estornar', { pagamento_id: p.id, valor: Number(dev.valor), motivo: dev.motivo, remover_vaga: dev.remover, manual: !!dev.manual })
+    if (r.ok) setDev(null)
+    else setDev((d) => ({ ...d, enviando: false, erro: r.erro, semCobranca: r.codigo === 'sem_cobranca' || d.semCobranca }))
+  }
+  const campoDev = (k) => (e) => setDev({ ...dev, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+
+  return (
+    <li ref={ref} className={`relative rounded-xl border-2 border-ink px-4 py-3 ${cancelado ? 'bg-ink/10' : 'bg-white'}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-bold">
+            {i.nome}
+            {atrasos > 0 && <span className="rounded-full bg-rosa px-2 py-0.5 text-[11px] text-white">{atrasos} em atraso</span>}
+            {problemas > 0 && <span className="rounded-full bg-sol px-2 py-0.5 text-[11px]">pagamento com problema</span>}
+          </p>
+          <p className="text-xs">{linha}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {meus.length > 0 && <BotaoIcone icone="lista" rotulo="Ver parcelas e pagamentos" badge={atrasos || null} ativo={painel === 'parcelas'} onClick={() => alternar('parcelas')} />}
+          {!i.pode_pagar && papel === 'admin' && <BotaoIcone icone="desbloquear" rotulo="Liberar o pagamento deste menor" onClick={() => chamar('/api/liberar', { id: i.id })} className="!bg-sol" />}
+          {i.autorizacao_arquivo && <BotaoIcone icone="arquivo" rotulo="Abrir a autorização" onClick={() => verDoc(i.autorizacao_arquivo)} />}
+          {temCobranca && <BotaoIcone icone="chat" rotulo="Cobrar por WhatsApp" ativo={painel === 'zap'} onClick={() => alternar('zap')} />}
+          {!cancelado && papel === 'admin' && <BotaoIcone icone="usuarioX" rotulo="Remover a vaga" ativo={painel === 'remover'} onClick={() => alternar('remover')} />}
+        </div>
+      </div>
+
+      {painel === 'zap' && (
+        <div className={pop}>
+          <p className="font-bold">Cobrar por WhatsApp</p>
+          {atrasos > 0 && (
+            <>
+              <p className="mt-2 text-xs font-bold">Pagamento em atraso ({atrasos})</p>
+              {i.telefone && <a href={linkZap(i.telefone, textoAtraso(i, atrasadas, 'jovem'))} onClick={() => { registrar(i, 'jovem', 'parcela'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuario" /> Jovem: {primeiroNome(i.nome)}</a>}
+              {i.menor_de_idade && i.responsavel_telefone && <a href={linkZap(i.responsavel_telefone, textoAtraso(i, atrasadas, 'responsavel'))} onClick={() => { registrar(i, 'responsavel', 'parcela'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuarios" /> Responsável{i.responsavel_nome ? `: ${primeiroNome(i.responsavel_nome)}` : ''}</a>}
+              <p className="mt-1 text-xs">{cobrancas.length ? `Cobrado ${cobrancas.length} vez${cobrancas.length > 1 ? 'es' : ''}. Último contato: ${new Date(cobrancas[0].criado_em).toLocaleDateString('pt-BR')}.` : 'Ainda não foi cobrado.'}</p>
+            </>
+          )}
+          {semDoc && (
+            <>
+              <p className="mt-3 text-xs font-bold">Autorização que falta</p>
+              <a href={linkZap(i.telefone, textoAutorizacao(i, 'jovem'))} onClick={() => { registrar(i, 'jovem', 'autorizacao'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuario" /> Jovem: {primeiroNome(i.nome)}</a>
+              {i.responsavel_telefone && <a href={linkZap(i.responsavel_telefone, textoAutorizacao(i, 'responsavel'))} onClick={() => { registrar(i, 'responsavel', 'autorizacao'); setPainel(null) }} target="_blank" rel="noreferrer" className={linhaZap}><Icone nome="usuarios" /> Responsável{i.responsavel_nome ? `: ${primeiroNome(i.responsavel_nome)}` : ''}</a>}
+            </>
+          )}
+        </div>
+      )}
+
+      {painel === 'remover' && (
+        <div className={pop}>
+          <p className="font-bold">Remover a vaga de {i.nome}?</p>
+          <p className="mt-1 text-xs">As cobranças em aberto serão canceladas. O que já foi pago só volta pelo ícone de devolução, nas parcelas.</p>
+          <select aria-label="Motivo" value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })} className={`mt-2 w-full ${campoCls}`}>
+            {MOTIVOS.map((m) => <option key={m}>{m}</option>)}
+          </select>
+          <input aria-label="Detalhes" value={form.detalhe} onChange={(e) => setForm({ ...form, detalhe: e.target.value })} maxLength={150} placeholder="Detalhes (opcional)" className={`mt-2 w-full ${campoCls}`} />
+          {form.erro && <p role="alert" className="mt-2 font-bold text-rosa">{form.erro}</p>}
+          <div className="mt-2 flex gap-2">
+            <button disabled={form.enviando} onClick={confirmarRemocao} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{form.enviando ? 'Enviando...' : 'Confirmar remoção'}</button>
+            <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
+          </div>
+        </div>
+      )}
+
+      {painel === 'parcelas' && (
+        <ul className="mt-3 grid gap-2 border-t-2 border-ink pt-3">
+          {[...meus].sort((a, b) => (a.tipo === b.tipo ? a.numero - b.numero : a.tipo < b.tipo ? -1 : 1)).map((p) => {
+            const atrasada = ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje()
+            return (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>
+                  <b>{p.tipo === 'inscricao' ? 'Inscrição' : `Parcela ${p.numero}`}</b> {brl(p.valor)}
+                  {p.vencimento && p.tipo === 'parcela' && `, vence em ${dia(p.vencimento)}`}
+                  {p.status === 'pago' ? `. Pago${p.forma ? ` (${p.forma})` : ''}` : atrasada ? '. EM ATRASO' : `. ${STATUS[p.status] ?? p.status}`}
+                  {p.valor_estornado != null && ` (${brl(p.valor_estornado)})`}
+                  {p.motivo_estorno && `. Motivo: ${p.motivo_estorno}`}
+                  {p.lote_id && p.status === 'pago' && '. Paga junto com outras parcelas'}
+                  {p.erro_pagamento && <b className="block text-rosa">{p.erro_pagamento}</b>}
+                </span>
+                <span className="flex gap-1.5">
+                  {ABERTA.includes(p.status) && <BotaoIcone icone="dinheiro" rotulo="Dar baixa: pagamento em dinheiro" onClick={() => baixa(p)} />}
+                  {p.status === 'pago' && (
+                    <BotaoIcone icone="desfazer" rotulo="Devolver este pagamento" ativo={dev?.id === p.id}
+                      onClick={() => setDev(dev?.id === p.id ? null : { id: p.id, motivo: '', valor: String(valorPadrao(p)), remover: p.tipo === 'inscricao' })} />
+                  )}
+                </span>
+                {dev?.id === p.id && (
+                  <div className="grid w-full gap-2 rounded-xl bg-sol/40 p-3">
+                    {p.lote_id ? <p className="font-bold">Esta parcela foi paga junto com outras. A devolução é da cobrança inteira.</p> : (
+                      <>
+                        <label className="grid gap-1">Valor a devolver (R$)
+                          <input type="number" step="0.01" min="0.01" value={dev.valor} onChange={campoDev('valor')} className={campoCls} />
+                        </label>
+                        {p.valor_cobrado != null && Number(p.valor_cobrado) !== Number(p.valor) && (
+                          <div className="grid gap-1 text-xs">
+                            <div className="flex flex-wrap gap-2">
+                              <button type="button" onClick={() => setDev({ ...dev, valor: String(p.valor_cobrado) })} className={botao}>Total pago ({brl(p.valor_cobrado)})</button>
+                              <button type="button" onClick={() => setDev({ ...dev, valor: String(p.valor) })} className={botao}>Só a parcela ({brl(p.valor)})</button>
+                            </div>
+                            <p>O pagador pagou {brl(p.valor_cobrado)}, sendo {brl(Number(p.valor_cobrado) - Number(p.valor))} de taxa. Devolver o total devolve tudo ao pagador, e a igreja arca com a taxa, que o Asaas não devolve. Devolver só a parcela deixa a taxa com a igreja, mas o Asaas só aceita devolução parcial a partir do dia seguinte ao pagamento.</p>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    <label className="grid gap-1">Motivo
+                      <input value={dev.motivo} onChange={campoDev('motivo')} maxLength={150} className={campoCls} />
+                    </label>
+                    {dev.semCobranca && (
+                      <label className="flex gap-2 font-bold"><input type="checkbox" checked={!!dev.manual} onChange={campoDev('manual')} /> Registrar só aqui: vou devolver o dinheiro por fora do Asaas</label>
+                    )}
+                    {p.tipo === 'inscricao' && (
+                      <label className="flex gap-2"><input type="checkbox" checked={dev.remover} onChange={campoDev('remover')} /> Remover a vaga também</label>
+                    )}
+                    <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). Boleto depende de o pagador informar os dados bancários. As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
+                    {dev.erro && <p role="alert" className="font-bold text-rosa">{dev.erro}</p>}
+                    <div className="flex gap-2">
+                      <button disabled={dev.enviando} onClick={() => confirmarDevolucao(p)} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{dev.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>
+                      <button onClick={() => setDev(null)} className={botao}>Cancelar</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </li>
+  )
+}
 
 export default function Admin({ sessao, papel }) {
   const [insc, setInsc] = useState(null)
   const [pags, setPags] = useState([])
-  const [aberto, setAberto] = useState(null)
-  const [busca, setBusca] = useState('')
-  const [aba, setAba] = useState('inscritos')
   const [contatos, setContatos] = useState([])
+  const [busca, setBusca] = useState('')
+  const [filtro, setFiltro] = useState('todos')
+  const [aba, setAba] = useState('inscritos')
   const [msg, setMsg] = useState('')
-  const [painel, setPainel] = useState(null) // { tipo: 'remover' | 'devolver', id, motivo, detalhe, valor, remover }
   const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}` }
 
   const carregar = async () => {
@@ -59,52 +239,27 @@ export default function Admin({ sessao, papel }) {
   }
   useEffect(() => { if (papel) carregar() }, [papel])
 
-  // Clicar fora do cartão aberto (ou apertar Esc) fecha as parcelas e as caixinhas de remoção e devolução
-  useEffect(() => {
-    if (!aberto && !painel) return undefined
-    const fechar = () => { setAberto(null); setPainel(null) }
-    const clique = (e) => {
-      if (painel?.enviando) return
-      const card = e.target.closest('[data-card]')?.dataset.card
-      if (card && (card === aberto || card === painel?.id)) return
-      fechar()
-    }
-    const tecla = (e) => { if (e.key === 'Escape' && !painel?.enviando) fechar() }
-    document.addEventListener('pointerdown', clique)
-    document.addEventListener('keydown', tecla)
-    return () => { document.removeEventListener('pointerdown', clique); document.removeEventListener('keydown', tecla) }
-  }, [aberto, painel])
-
+  // Devolve { ok, erro, codigo } para a caixinha que chamou decidir o que mostrar
   async function chamar(url, corpo) {
     setMsg('')
-    setPainel((p) => p && { ...p, enviando: true, erro: '' })
     try {
       const r = await fetch(url, { method: 'POST', headers: auth, body: JSON.stringify(corpo) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) {
-        const e = j.erro ?? 'Erro.'
-        setMsg(e)
-        setPainel((p) => p && { ...p, enviando: false, erro: e, semCobranca: j.codigo === 'sem_cobranca' || p.semCobranca })
-      } else { setMsg(j.aviso || 'Feito.'); setPainel(null) }
+        setMsg(j.erro ?? 'Erro.')
+        return { ok: false, erro: j.erro ?? 'Erro.', codigo: j.codigo }
+      }
+      setMsg(j.aviso || 'Feito.')
+      carregar()
+      return { ok: true }
     } catch {
       setMsg('Erro de conexão. Tente de novo.')
-      setPainel((p) => p && { ...p, enviando: false, erro: 'Erro de conexão. Tente de novo.' })
+      return { ok: false, erro: 'Erro de conexão. Tente de novo.' }
     }
-    carregar()
   }
-  // Cobrança de parcelas em atraso por WhatsApp (a mensagem já vai pronta; o contato fica registrado)
-  const primeiroNome = (n = '') => n.trim().split(/\s+/)[0]
-  const zapParcela = (i, atrasadas, para) => {
-    const tel = para === 'responsavel' ? i.responsavel_telefone : i.telefone
-    const dest = para === 'responsavel' ? primeiroNome(i.responsavel_nome) || 'responsável' : primeiroNome(i.nome)
-    const itens = atrasadas.map((p) => `${p.tipo === 'inscricao' ? 'inscrição' : `parcela ${p.numero}`} (${brl(p.valor)}, venceu em ${dia(p.vencimento)})`).join('; ')
-    const total = atrasadas.reduce((t, p) => t + Number(p.valor), 0)
-    const texto = `Olá, ${dest}! Aqui é da organização do Retiro de Jovens 2027. A inscrição de ${primeiroNome(i.nome)} tem ${atrasadas.length === 1 ? '1 pagamento em atraso' : `${atrasadas.length} pagamentos em atraso`}: ${itens}. Total: ${brl(total)}. Para pagar, acesse a área de inscrição: ${location.origin}. Se já pagou, pode desconsiderar esta mensagem.`
-    return `https://wa.me/55${tel}?text=${encodeURIComponent(texto)}`
-  }
-  async function registrarCobranca(id, destinatario) {
-    setContatos((c) => [...c, { id: crypto.randomUUID(), inscrito_id: id, tipo: 'parcela', criado_em: new Date().toISOString() }])
-    await supabase.from('contatos').insert({ inscrito_id: id, canal: 'whatsapp', destinatario, tipo: 'parcela' })
+  async function registrar(i, destinatario, tipo) { // anota quem foi cobrado e quando
+    setContatos((c) => [...c, { id: crypto.randomUUID(), inscrito_id: i.id, tipo, criado_em: new Date().toISOString() }])
+    await supabase.from('contatos').insert({ inscrito_id: i.id, canal: 'whatsapp', destinatario, tipo })
   }
   async function verDoc(caminho) {
     const { data } = await supabase.storage.from('autorizacoes').createSignedUrl(caminho, 300)
@@ -112,7 +267,6 @@ export default function Admin({ sessao, papel }) {
     else setMsg('Não foi possível abrir o documento.')
   }
   const baixa = (p) => confirm(`Registrar o pagamento em dinheiro de ${brl(p.valor)}?`) && chamar('/api/baixa', { pagamento_id: p.id })
-  const campo = (k) => (e) => setPainel({ ...painel, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
   if (papel === null) return <main className="px-5 py-8"><p className="mx-auto max-w-3xl">Carregando...</p></main>
   if (papel === false) return <main className="px-5 py-8"><p className="mx-auto max-w-3xl font-bold">Acesso restrito aos administradores.</p></main>
@@ -134,9 +288,27 @@ export default function Admin({ sessao, papel }) {
   const aguardando = lista.filter((i) => i.status === 'cadastrado').length
   const removidos = lista.filter((i) => i.status === 'cancelado').length
   const restam = RETIRO.vagas - ocupadas
-  const rotulo = { cadastrado: 'Cadastrado', vaga_garantida: 'Vaga garantida', cancelado: 'Vaga removida' }
+
+  const linhas = lista.map((i) => {
+    const meus = pags.filter((p) => p.inscrito_id === i.id && p.tipo !== 'integral')
+    const atrasadas = meus.filter((p) => ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje())
+    const integrais = pags.filter((p) => p.inscrito_id === i.id && p.tipo === 'integral')
+    return {
+      i, meus, atrasadas,
+      quit: integrais.find((p) => p.status === 'pago'),
+      devolvido: integrais.some((p) => ['estornado', 'estorno_pendente'].includes(p.status)),
+    }
+  })
   const termo = normalizar(busca.trim())
-  const inscritosVisiveis = lista.filter((i) => !termo || normalizar(`${i.nome} ${i.telefone}`).includes(termo))
+  const FILTROS = [
+    ['todos', 'Todos', () => true],
+    ['atraso', 'Em atraso', (l) => l.i.status !== 'cancelado' && l.atrasadas.length > 0],
+    ['liberar', 'Aguardando liberação', (l) => l.i.status !== 'cancelado' && !l.i.pode_pagar],
+    ['garantida', 'Vaga garantida', (l) => l.i.status === 'vaga_garantida'],
+    ['removidos', 'Vagas removidas', (l) => l.i.status === 'cancelado'],
+  ]
+  const filtroAtual = FILTROS.find((f) => f[0] === filtro)[2]
+  const visiveis = linhas.filter((l) => filtroAtual(l) && (!termo || normalizar(`${l.i.nome} ${l.i.telefone}`).includes(termo)))
 
   return (
     <main className="px-5 py-8">
@@ -172,136 +344,26 @@ export default function Admin({ sessao, papel }) {
               ))}
             </div>
             <p className="mt-2 text-sm">{insc.length} cadastros. Os totais contam as cobranças já geradas, de inscritos que não tiveram a vaga removida.</p>
-            {insc.length === 0 && !msg && <p className="mt-6">Nenhum inscrito ainda.</p>}
-            <div className="mt-6 max-w-md">
-              <label htmlFor="busca-inscrito" className="font-bold">Procurar inscrito</label>
-              <input id="busca-inscrito" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou telefone"
-                className="mt-1 w-full rounded-xl border-2 border-ink bg-white px-3 py-2" />
-              {busca && <p className="mt-1 text-sm">{inscritosVisiveis.length} resultado{inscritosVisiveis.length === 1 ? '' : 's'}.</p>}
+
+            <div className="mt-6 relative max-w-sm">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"><Icone nome="lupa" tamanho={18} /></span>
+              <input type="search" aria-label="Procurar inscrito" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou telefone"
+                className="w-full rounded-full border-2 border-ink bg-white py-2 pl-10 pr-3" />
             </div>
-            {insc.length > 0 && inscritosVisiveis.length === 0 && <p className="mt-6">Nenhum inscrito encontrado.</p>}
-            <ul className="mt-6 grid gap-3">
-              {inscritosVisiveis.map((i) => {
-                const meus = pags.filter((p) => p.inscrito_id === i.id && p.tipo !== 'integral')
-                const quit = pags.find((p) => p.inscrito_id === i.id && p.tipo === 'integral' && p.status === 'pago')
-                const integralDevolvido = pags.find((p) => p.inscrito_id === i.id && p.tipo === 'integral' && ['estornado', 'estorno_pendente'].includes(p.status))
-                const atrasadasLista = meus.filter((p) => ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje())
-                const atrasos = atrasadasLista.length
-                const cobrancas = contatos.filter((c) => c.inscrito_id === i.id && c.tipo === 'parcela').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
-                const problemas = meus.filter((p) => p.erro_pagamento).length
-                return (
-                  <li key={i.id} data-card={i.id} className={`rounded-xl border-2 border-ink px-4 py-3 ${i.status === 'cancelado' ? 'bg-ink/10' : 'bg-white'}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span>
-                        <b>{i.nome}</b>
-                        <br />
-                        <small>
-                          {rotulo[i.status]}{i.status === 'cancelado' && i.motivo_cancelamento ? ` (${i.motivo_cancelamento})` : ''}
-                          {i.menor_de_idade && (i.pode_pagar ? ', menor liberado' : i.autorizacao_arquivo ? ', menor aguardando liberação' : ', menor sem autorização enviada')}
-                          {atrasos > 0 && `. ${atrasos} em atraso${atrasos >= 3 ? ' (regra de cancelamento atingida)' : ''}`}
-                          {problemas > 0 && '. Pagamento com problema'}
-                          {atrasos > 0 && cobrancas.length > 0 && `. Cobrado por WhatsApp ${cobrancas.length}x (último: ${new Date(cobrancas[0].criado_em).toLocaleDateString('pt-BR')})`}
-                          {quit && `. Quitou tudo de uma vez (${quit.forma}${quit.parcelas_cartao ? ` em ${quit.parcelas_cartao}x` : ''})`}
-                          {integralDevolvido && '. Pagamento integral devolvido'}
-                        </small>
-                      </span>
-                      <span className="flex flex-wrap gap-2">
-                        {meus.length > 0 && <button onClick={() => setAberto(aberto === i.id ? null : i.id)} className={botao}>Parcelas</button>}
-                        {i.autorizacao_arquivo && <button onClick={() => verDoc(i.autorizacao_arquivo)} className={botao}>Ver autorização</button>}
-                        {i.menor_de_idade && !i.autorizacao_arquivo && i.responsavel_telefone && <a href={zap(i.responsavel_telefone, i.nome)} target="_blank" rel="noreferrer" className={botao}>WhatsApp do responsável</a>}
-                        {i.menor_de_idade && !i.autorizacao_arquivo && <a href={zap(i.telefone, i.nome)} target="_blank" rel="noreferrer" className={botao}>WhatsApp do jovem</a>}
-                        {i.status !== 'cancelado' && atrasos > 0 && i.telefone && (
-                          <a href={zapParcela(i, atrasadasLista, 'jovem')} onClick={() => registrarCobranca(i.id, 'jovem')} target="_blank" rel="noreferrer" className={botao}>Cobrar atraso no WhatsApp</a>
-                        )}
-                        {i.status !== 'cancelado' && atrasos > 0 && i.menor_de_idade && i.responsavel_telefone && (
-                          <a href={zapParcela(i, atrasadasLista, 'responsavel')} onClick={() => registrarCobranca(i.id, 'responsavel')} target="_blank" rel="noreferrer" className={botao}>Cobrar atraso: responsável</a>
-                        )}
-                        {!i.pode_pagar && papel === 'admin' && <button onClick={() => chamar('/api/liberar', { id: i.id })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white">Liberar</button>}
-                        {i.status !== 'cancelado' && papel === 'admin' && (
-                          <button onClick={() => setPainel({ tipo: 'remover', id: i.id, motivo: MOTIVOS[0], detalhe: '' })} className={botao}>Remover vaga</button>
-                        )}
-                      </span>
-                    </div>
-                    {painel?.tipo === 'remover' && painel.id === i.id && (
-                      <div className="mt-3 grid gap-2 rounded-xl bg-sol/40 p-3 text-sm">
-                        <p className="font-bold">Remover a vaga de {i.nome}? As cobranças em aberto serão canceladas. O que já foi pago só volta pelo botão Devolver.</p>
-                        <select aria-label="Motivo" value={painel.motivo} onChange={campo('motivo')} className={campoCls}>
-                          {MOTIVOS.map((m) => <option key={m}>{m}</option>)}
-                        </select>
-                        <input aria-label="Detalhes" value={painel.detalhe} onChange={campo('detalhe')} maxLength={150} placeholder="Detalhes (opcional)" className={campoCls} />
-                        {painel.erro && <p role="alert" className="font-bold text-rosa">{painel.erro}</p>}
-                        <div className="flex gap-2">
-                          <button disabled={painel.enviando} onClick={() => chamar('/api/remover-vaga', { id: i.id, motivo: painel.detalhe ? `${painel.motivo}: ${painel.detalhe}` : painel.motivo })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar remoção'}</button>
-                          <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
-                        </div>
-                      </div>
-                    )}
-                    {aberto === i.id && (
-                      <ul className="mt-3 grid gap-2 border-t-2 border-ink pt-3">
-                        {[...meus].sort((a, b) => (a.tipo === b.tipo ? a.numero - b.numero : a.tipo < b.tipo ? -1 : 1)).map((p) => {
-                          const atrasada = ABERTA.includes(p.status) && p.vencimento && p.vencimento < hoje()
-                          return (
-                            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                              <span>
-                                <b>{p.tipo === 'inscricao' ? 'Inscrição' : `Parcela ${p.numero}`}</b> {brl(p.valor)}
-                                {p.vencimento && p.tipo === 'parcela' && `, vence em ${dia(p.vencimento)}`}
-                                {p.status === 'pago' ? `. Pago${p.forma ? ` (${p.forma})` : ''}` : atrasada ? '. EM ATRASO' : `. ${STATUS[p.status] ?? p.status}`}
-                                {p.valor_estornado != null && ` (${brl(p.valor_estornado)})`}
-                                {p.motivo_estorno && `. Motivo: ${p.motivo_estorno}`}
-                                {p.lote_id && p.status === 'pago' && '. Paga junto com outras parcelas'}
-                                {p.erro_pagamento && <b className="block text-rosa">{p.erro_pagamento}</b>}
-                              </span>
-                              <span className="flex gap-2">
-                                {ABERTA.includes(p.status) && <button onClick={() => baixa(p)} className={botao}>Dar baixa em dinheiro</button>}
-                                {p.status === 'pago' && (
-                                  <button onClick={() => setPainel({ tipo: 'devolver', id: p.id, motivo: '', valor: String(valorPadrao(p)), remover: p.tipo === 'inscricao' })} className={botao}>Devolver</button>
-                                )}
-                              </span>
-                              {painel?.tipo === 'devolver' && painel.id === p.id && (
-                                <div className="grid w-full gap-2 rounded-xl bg-sol/40 p-3">
-                                  {p.lote_id
-                                    ? <p className="font-bold">Esta parcela foi paga junto com outras. A devolução é da cobrança inteira.</p>
-                                    : (
-                                      <>
-                                        <label className="grid gap-1">Valor a devolver (R$)
-                                          <input type="number" step="0.01" min="0.01" value={painel.valor} onChange={campo('valor')} className={campoCls} />
-                                        </label>
-                                        {p.valor_cobrado != null && Number(p.valor_cobrado) !== Number(p.valor) && (
-                                          <div className="grid gap-1 text-xs">
-                                            <div className="flex flex-wrap gap-2">
-                                              <button type="button" onClick={() => setPainel({ ...painel, valor: String(p.valor_cobrado) })} className={botao}>Total pago ({brl(p.valor_cobrado)})</button>
-                                              <button type="button" onClick={() => setPainel({ ...painel, valor: String(p.valor) })} className={botao}>Só a parcela ({brl(p.valor)})</button>
-                                            </div>
-                                            <p>O pagador pagou {brl(p.valor_cobrado)}, sendo {brl(Number(p.valor_cobrado) - Number(p.valor))} de taxa. Devolver o total devolve tudo ao pagador, e a igreja arca com a taxa, que o Asaas não devolve. Devolver só a parcela deixa a taxa com a igreja, mas o Asaas só aceita devolução parcial a partir do dia seguinte ao pagamento.</p>
-                                          </div>
-                                        )}
-                                      </>
-                                    )}
-                                  <label className="grid gap-1">Motivo
-                                    <input value={painel.motivo} onChange={campo('motivo')} maxLength={150} className={campoCls} />
-                                  </label>
-                                  {painel.semCobranca && (
-                                    <label className="flex gap-2 font-bold"><input type="checkbox" checked={!!painel.manual} onChange={campo('manual')} /> Registrar só aqui: vou devolver o dinheiro por fora do Asaas</label>
-                                  )}
-                                  {p.tipo === 'inscricao' && (
-                                    <label className="flex gap-2"><input type="checkbox" checked={painel.remover} onChange={campo('remover')} /> Remover a vaga também</label>
-                                  )}
-                                  <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). Boleto depende de o pagador informar os dados bancários. As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
-                                  {painel.erro && <p role="alert" className="font-bold text-rosa">{painel.erro}</p>}
-                                  <div className="flex gap-2">
-                                    <button disabled={painel.enviando} onClick={() => chamar('/api/estornar', { pagamento_id: p.id, valor: Number(painel.valor), motivo: painel.motivo, remover_vaga: painel.remover, manual: !!painel.manual })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>
-                                    <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
-                                  </div>
-                                </div>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                  </li>
-                )
-              })}
+            <div role="group" aria-label="Filtrar inscritos" className="mt-3 flex flex-wrap gap-2">
+              {FILTROS.map(([k, t, fn]) => (
+                <button key={k} aria-pressed={filtro === k} onClick={() => setFiltro(k)}
+                  className={`rounded-full border-2 border-ink px-3 py-1 text-sm font-bold ${filtro === k ? 'bg-ink text-white' : 'bg-white hover:bg-sol'}`}>
+                  {t} {linhas.filter(fn).length}
+                </button>
+              ))}
+            </div>
+            {insc.length === 0 && !msg && <p className="mt-6">Nenhum inscrito ainda.</p>}
+            {insc.length > 0 && visiveis.length === 0 && <p className="mt-6">Nenhum inscrito encontrado.</p>}
+            <ul className="mt-4 grid gap-2">
+              {visiveis.map((l) => (
+                <Cartao key={l.i.id} {...l} contatos={contatos} papel={papel} chamar={chamar} baixa={baixa} verDoc={verDoc} registrar={registrar} />
+              ))}
             </ul>
           </>
         )}
