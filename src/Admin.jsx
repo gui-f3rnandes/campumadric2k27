@@ -15,6 +15,11 @@ const STATUS = {
 const botao = 'rounded-full border-2 border-ink px-3 py-1 font-bold'
 const campoCls = 'rounded-lg border-2 border-ink bg-white px-2 py-1'
 
+// Valor sugerido na devolução: o valor da parcela, sem a taxa. No dia do pagamento o Asaas só aceita
+// devolver o total pago, então nesse caso a sugestão é o total (com a taxa).
+const diaBR = (iso) => new Date(new Date(iso).getTime() - 3 * 36e5).toISOString().slice(0, 10)
+const valorPadrao = (p) => (p.valor_cobrado == null || (p.pago_em && diaBR(p.pago_em) < hoje()) ? p.valor : p.valor_cobrado)
+
 // Busca todas as linhas, em páginas de 1000 (limite padrão do Supabase)
 async function todas(tabela, colunas) {
   let tudo = [], de = 0
@@ -42,7 +47,7 @@ export default function Admin({ sessao, papel }) {
   const carregar = async () => {
     try {
       setInsc(await todas('inscritos', 'id, nome, telefone, status, menor_de_idade, pode_pagar, autorizacao_arquivo, responsavel_telefone, criado_em, motivo_cancelamento'))
-      setPags(await todas('pagamentos', 'id, inscrito_id, tipo, numero, valor, vencimento, status, forma, valor_cobrado, parcelas_cartao, erro_pagamento, valor_estornado, motivo_estorno, lote_id'))
+      setPags(await todas('pagamentos', 'id, inscrito_id, tipo, numero, valor, vencimento, status, forma, valor_cobrado, parcelas_cartao, erro_pagamento, valor_estornado, motivo_estorno, lote_id, pago_em'))
     } catch (e) {
       setMsg('Erro ao carregar: ' + e.message)
       setInsc([])
@@ -59,7 +64,7 @@ export default function Admin({ sessao, papel }) {
       if (!r.ok) {
         const e = j.erro ?? 'Erro.'
         setMsg(e)
-        setPainel((p) => p && { ...p, enviando: false, erro: e })
+        setPainel((p) => p && { ...p, enviando: false, erro: e, semCobranca: j.codigo === 'sem_cobranca' || p.semCobranca })
       } else { setMsg(j.aviso || 'Feito.'); setPainel(null) }
     } catch {
       setMsg('Erro de conexão. Tente de novo.')
@@ -198,7 +203,7 @@ export default function Admin({ sessao, papel }) {
                               <span className="flex gap-2">
                                 {ABERTA.includes(p.status) && <button onClick={() => baixa(p)} className={botao}>Dar baixa em dinheiro</button>}
                                 {p.status === 'pago' && (
-                                  <button onClick={() => setPainel({ tipo: 'devolver', id: p.id, motivo: '', valor: String(p.valor_cobrado ?? p.valor), remover: p.tipo === 'inscricao' })} className={botao}>Devolver</button>
+                                  <button onClick={() => setPainel({ tipo: 'devolver', id: p.id, motivo: '', valor: String(valorPadrao(p)), remover: p.tipo === 'inscricao' })} className={botao}>Devolver</button>
                                 )}
                               </span>
                               {painel?.tipo === 'devolver' && painel.id === p.id && (
@@ -206,20 +211,34 @@ export default function Admin({ sessao, papel }) {
                                   {p.lote_id
                                     ? <p className="font-bold">Esta parcela foi paga junto com outras. A devolução é da cobrança inteira.</p>
                                     : (
-                                      <label className="grid gap-1">Valor a devolver (R$)
-                                        <input type="number" step="0.01" min="0.01" value={painel.valor} onChange={campo('valor')} className={campoCls} />
-                                      </label>
+                                      <>
+                                        <label className="grid gap-1">Valor a devolver (R$)
+                                          <input type="number" step="0.01" min="0.01" value={painel.valor} onChange={campo('valor')} className={campoCls} />
+                                        </label>
+                                        {p.valor_cobrado != null && Number(p.valor_cobrado) !== Number(p.valor) && (
+                                          <div className="grid gap-1 text-xs">
+                                            <div className="flex flex-wrap gap-2">
+                                              <button type="button" onClick={() => setPainel({ ...painel, valor: String(p.valor_cobrado) })} className={botao}>Total pago ({brl(p.valor_cobrado)})</button>
+                                              <button type="button" onClick={() => setPainel({ ...painel, valor: String(p.valor) })} className={botao}>Só a parcela ({brl(p.valor)})</button>
+                                            </div>
+                                            <p>O pagador pagou {brl(p.valor_cobrado)}, sendo {brl(Number(p.valor_cobrado) - Number(p.valor))} de taxa. Devolver o total devolve tudo ao pagador, e a igreja arca com a taxa, que o Asaas não devolve. Devolver só a parcela deixa a taxa com a igreja, mas o Asaas só aceita devolução parcial a partir do dia seguinte ao pagamento.</p>
+                                          </div>
+                                        )}
+                                      </>
                                     )}
                                   <label className="grid gap-1">Motivo
                                     <input value={painel.motivo} onChange={campo('motivo')} maxLength={150} className={campoCls} />
                                   </label>
+                                  {painel.semCobranca && (
+                                    <label className="flex gap-2 font-bold"><input type="checkbox" checked={!!painel.manual} onChange={campo('manual')} /> Registrar só aqui: vou devolver o dinheiro por fora do Asaas</label>
+                                  )}
                                   {p.tipo === 'inscricao' && (
                                     <label className="flex gap-2"><input type="checkbox" checked={painel.remover} onChange={campo('remover')} /> Remover a vaga também</label>
                                   )}
                                   <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). Boleto depende de o pagador informar os dados bancários. As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
                                   {painel.erro && <p role="alert" className="font-bold text-rosa">{painel.erro}</p>}
                                   <div className="flex gap-2">
-                                    <button disabled={painel.enviando} onClick={() => chamar('/api/estornar', { pagamento_id: p.id, valor: Number(painel.valor), motivo: painel.motivo, remover_vaga: painel.remover })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>
+                                    <button disabled={painel.enviando} onClick={() => chamar('/api/estornar', { pagamento_id: p.id, valor: Number(painel.valor), motivo: painel.motivo, remover_vaga: painel.remover, manual: !!painel.manual })} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{painel.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>
                                     <button onClick={() => setPainel(null)} className={botao}>Cancelar</button>
                                   </div>
                                 </div>
