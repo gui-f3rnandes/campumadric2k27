@@ -1,8 +1,18 @@
-import { db, asaas, hoje, usuarioDoToken, confirmar, jaPago, cancelar, limpar, cancelarLote, mensagemErro } from './_comum.js'
+import { db, asaas, hoje, usuarioDoToken, confirmar, jaPago, cancelar, limpar, cancelarLote, mensagemErro, travar, soltar } from './_comum.js'
 import { ROTULOS, ASAAS_TIPO, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from '../src/taxas.js'
+
+// Situação da cobrança no Asaas: paga, aberta (ainda dá para pagar) ou outra (removida, estornada...)
+async function situacao(pag) {
+  if (pag.asaas_installment_id) return (await jaPago(pag)) ? { estado: 'paga', billingType: 'CREDIT_CARD' } : { estado: 'aberta' }
+  const c = await asaas(`/payments/${pag.asaas_payment_id}`)
+  if (['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH'].includes(c.status)) return { estado: 'paga', billingType: c.billingType }
+  return { estado: !c.deleted && ['PENDING', 'OVERDUE'].includes(c.status) ? 'aberta' : 'outra' }
+}
+const OCUPADO = 'Já estamos gerando este pagamento. Aguarde alguns segundos e tente de novo.'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
+  let travados = []
   try {
     const user = await usuarioDoToken(req)
     if (!user) return res.status(401).json({ erro: 'Faça login novamente.' })
@@ -17,6 +27,12 @@ export default async function handler(req, res) {
     if (!insc.pode_pagar) return res.status(403).json({ erro: 'Aguarde a liberação de um administrador.' })
 
     const tabela = () => db.from('pagamentos').select('*').eq('inscrito_id', user.id)
+    const criar = async (linha) => { // se duas abas criarem ao mesmo tempo, o índice único barra a segunda e reaproveitamos a primeira
+      const r = await db.from('pagamentos').insert(linha).select().single()
+      if (r.error?.code === '23505') return (await tabela().eq('tipo', linha.tipo).maybeSingle()).data
+      if (r.error) throw r.error
+      return r.data
+    }
 
     // Quita todas as parcelas vencidas em uma única cobrança, sem perder o vínculo com cada parcela.
     if (idsLote.length) {
@@ -31,6 +47,28 @@ export default async function handler(req, res) {
         p.tipo === 'parcela' && ['pendente', 'atrasado'].includes(p.status) && p.vencimento < hoje())
       if (!selecionouTodas || !validas) return res.status(400).json({ erro: 'Selecione todas as parcelas que estão em atraso.' })
 
+      if (!(await travar(idsLote))) return res.status(409).json({ erro: OCUPADO })
+      travados = idsLote
+      const calculo = cobrar(escolhidas.reduce((soma, p) => soma + Number(p.valor), 0), forma)
+      const lotesDosItens = new Set(escolhidas.map((p) => p.lote_id))
+      const loteAtual = lotesDosItens.size === 1 ? [...lotesDosItens][0] : null
+      if (loteAtual) {
+        const { data: l } = await db.from('lotes_pagamento').select('*').eq('id', loteAtual).maybeSingle()
+        const { count: qtd } = l ? await db.from('pagamentos').select('id', { count: 'exact', head: true }).eq('lote_id', l.id) : { count: 0 }
+        if (l?.status === 'pendente' && l.asaas_payment_id && l.link_pagamento && qtd === idsLote.length) {
+          const est = await situacao({ asaas_payment_id: l.asaas_payment_id })
+          if (est.estado === 'aberta') {
+            let aproveitar = true
+            if (l.forma_escolhida !== forma || Number(l.valor_cobrado) !== calculo.total) { // mudou a forma: atualiza a mesma cobrança
+              try {
+                await asaas(`/payments/${l.asaas_payment_id}`, { billingType: ASAAS_TIPO[forma], value: calculo.total, dueDate: hoje() })
+                await db.from('lotes_pagamento').update({ forma_escolhida: forma, valor_cobrado: calculo.total, taxa: calculo.taxa }).eq('id', l.id)
+              } catch (e) { console.error('atualizar cobrança conjunta', e); aproveitar = false }
+            }
+            if (aproveitar) return res.json({ url: l.link_pagamento })
+          }
+        }
+      }
       for (const loteId of new Set(escolhidas.map((p) => p.lote_id).filter(Boolean))) {
         if (await cancelarLote(loteId)) return res.status(400).json({ erro: 'As parcelas já foram confirmadas. Atualize a página.' })
       }
@@ -82,12 +120,12 @@ export default async function handler(req, res) {
         .eq('inscrito_id', user.id).eq('tipo', 'parcela').eq('status', 'pago')
       if (count) return res.status(400).json({ erro: 'Já existem parcelas pagas, então o pagamento integral não está mais disponível.' })
       pag = (await tabela().eq('tipo', 'integral').maybeSingle()).data
-      if (!pag) pag = (await db.from('pagamentos').insert({ inscrito_id: user.id, tipo: 'integral', valor: VALOR_PARCELAS }).select().single()).data
+      if (!pag) pag = await criar({ inscrito_id: user.id, tipo: 'integral', valor: VALOR_PARCELAS })
     } else if (pagamento_id) {
       pag = (await tabela().eq('id', pagamento_id).maybeSingle()).data
     } else {
       pag = (await tabela().eq('tipo', 'inscricao').maybeSingle()).data
-      if (!pag) pag = (await db.from('pagamentos').insert({ inscrito_id: user.id, tipo: 'inscricao', valor: VALOR_INSCRICAO, vencimento: hoje(3) }).select().single()).data
+      if (!pag) pag = await criar({ inscrito_id: user.id, tipo: 'inscricao', valor: VALOR_INSCRICAO, vencimento: hoje(3) })
     }
     if (!pag || pag.status === 'pago' || pag.tipo === 'integral' !== (plano === 'integral'))
       return res.status(400).json({ erro: 'Não há nada a pagar aqui.' })
@@ -104,15 +142,30 @@ export default async function handler(req, res) {
       return res.status(400).json({ erro: 'Esta cobrança já foi confirmada. Atualize a página.' })
     }
 
-    // Já existe cobrança: reaproveita se for igual; se mudou, cancela a anterior (a menos que já tenha sido paga)
+    if (!(await travar([pag.id]))) return res.status(409).json({ erro: OCUPADO })
+    travados = [pag.id]
+
+    // O inscrito paga a taxa do Asaas: o valor cobrado já inclui a taxa da forma escolhida
+    const { total, taxa } = cobrar(pag.valor, forma, n)
+    const vencimento = pag.tipo === 'integral' ? hoje(3) : pag.vencimento > hoje() ? pag.vencimento : hoje()
+
+    // Já existe cobrança para este pagamento: reaproveita o link e, se mudou a forma, atualiza a MESMA cobrança
     if (pag.asaas_payment_id) {
-      if (pag.forma_escolhida === forma && (pag.parcelas_cartao ?? 1) === n && pag.link_pagamento) return res.json({ url: pag.link_pagamento })
-      const bt = await jaPago(pag)
-      if (bt) {
-        await confirmar(pag.id, bt)
+      const est = await situacao(pag)
+      if (est.estado === 'paga') {
+        await confirmar(pag.id, est.billingType)
         return res.status(400).json({ erro: 'Este pagamento já foi confirmado.' })
       }
-      await cancelar(pag)
+      const igual = pag.forma_escolhida === forma && (pag.parcelas_cartao ?? 1) === n && Number(pag.valor_cobrado) === total && pag.link_pagamento
+      if (est.estado === 'aberta' && igual) return res.json({ url: pag.link_pagamento })
+      if (est.estado === 'aberta' && n === 1 && !pag.asaas_installment_id && pag.link_pagamento) {
+        try {
+          await asaas(`/payments/${pag.asaas_payment_id}`, { billingType: ASAAS_TIPO[forma], value: total, dueDate: vencimento })
+          await db.from('pagamentos').update({ forma_escolhida: forma, valor_cobrado: total, taxa, parcelas_cartao: null, erro_pagamento: null, erro_em: null }).eq('id', pag.id)
+          return res.json({ url: pag.link_pagamento })
+        } catch (e) { console.error('atualizar cobrança', e) } // se o Asaas não aceitar a troca, cria uma nova
+      }
+      if (est.estado !== 'outra') await cancelar(pag)
       await limpar(pag.id)
     }
 
@@ -126,12 +179,10 @@ export default async function handler(req, res) {
       await db.from('inscritos').update({ asaas_customer_id: cliente }).eq('id', insc.id)
     }
 
-    // O inscrito paga a taxa do Asaas: o valor cobrado já inclui a taxa da forma escolhida
-    const { total, taxa } = cobrar(pag.valor, forma, n)
     const base = {
       customer: cliente,
       billingType: ASAAS_TIPO[forma],
-      dueDate: pag.tipo === 'integral' ? hoje(3) : pag.vencimento > hoje() ? pag.vencimento : hoje(),
+      dueDate: vencimento,
       description: pag.tipo === 'inscricao' ? 'Inscrição no Retiro de Jovens 2027'
         : pag.tipo === 'integral' ? 'Retiro de Jovens 2027, pagamento integral das parcelas'
         : `Retiro de Jovens 2027, parcela ${pag.numero}`,
@@ -147,5 +198,7 @@ export default async function handler(req, res) {
   } catch (e) {
     console.error(e)
     res.status(500).json({ erro: mensagemErro(e) })
+  } finally {
+    if (travados.length) await soltar(travados)
   }
 }

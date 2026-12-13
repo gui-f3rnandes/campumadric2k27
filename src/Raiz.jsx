@@ -62,7 +62,7 @@ export default function Raiz() {
       <Navbar sessao={sessao} papel={papel} tela={t} ir={ir} entrar={entrar} sair={sair} />
       {t === 'area' ? <Area sessao={sessao} />
         : t === 'admin' ? <Admin sessao={sessao} papel={papel} />
-        : <App />}
+        : <App sessao={sessao} entrar={entrar} abrirArea={() => ir('area')} />}
     </>
   )
 }

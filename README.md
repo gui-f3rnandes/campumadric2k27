@@ -64,3 +64,7 @@ As parcelas agora são geradas conforme o mês em que a inscrição é paga: R$ 
 
 ## Etapa 11: autorização dos pais só a partir de 12/09/2027
 Rode `supabase/11_autorizacao_depois.sql`. A data fica em `src/autorizacao.js`. Para testar antes, defina `VITE_AUTORIZACAO_ABRE_EM` (ex.: 2026-01-01) na Vercel e remova em produção.
+
+## Etapa 12: cadastro em etapas, saúde e emergência, sem boleto, sem cobrança duplicada
+Rode `supabase/12_saude_e_pagamentos.sql` ANTES de publicar (o cadastro novo grava as colunas de saúde).
+Se o índice único der erro de duplicidade, há linhas repetidas de testes antigos em `pagamentos` (inscrição ou integral repetidos).

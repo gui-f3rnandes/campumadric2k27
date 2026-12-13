@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import Politica from './Politica.jsx'
+import Trilha from './Trilha.jsx'
+import { VALOR_INSCRICAO } from './taxas.js'
 import { AUTORIZACAO_ABRE_TEXTO } from './autorizacao.js'
 
 // Tudo que muda no site fica neste bloco. Edite à vontade.
@@ -39,7 +40,6 @@ const PASSOS = [
 const FAQ = [
   ['Posso pagar em dinheiro?', 'Pode. Fale com o tesoureiro na igreja e ele registra o seu pagamento no sistema.'],
   ['Menores de idade podem ir?', `Podem. É só informar um responsável no cadastro. A autorização assinada por ele é enviada aqui no site a partir de ${AUTORIZACAO_ABRE_TEXTO}, dois meses antes do retiro.`],
-  ['Preciso desistir. E agora?', 'Procure a liderança para conversar sobre o seu caso.'],
 ]
 
 function Reveal({ children, className = '' }) {
@@ -84,7 +84,7 @@ function Secao({ titulo, children, className = '' }) {
   )
 }
 
-export default function App() {
+export default function App({ sessao, entrar, abrirArea }) {
   return (
     <>
       <main>
@@ -141,6 +141,16 @@ export default function App() {
           <p className="mt-4 text-sm">A programação completa e os palestrantes serão divulgados em breve.</p>
         </Secao>
 
+        <Secao titulo="Como se inscrever">
+          <div className="mt-8 rounded-[2rem] border-2 border-ink bg-white p-6 shadow-[6px_6px_0_var(--color-ink)]">
+            {!sessao && <Trilha atual={1} />}
+            <p className={sessao ? '' : 'mt-6'}>São 4 etapas rápidas: entrar com o Google, preencher seus dados, informar saúde e contato de emergência e pagar a taxa de inscrição de R$ {VALOR_INSCRICAO}.</p>
+            <button onClick={sessao ? abrirArea : entrar} className="mt-4 rounded-full bg-rosa px-6 py-3 font-display text-lg font-bold text-white shadow-[0_4px_0_var(--color-ink)]">
+              {sessao ? 'Ir para a minha inscrição' : 'Começar com o Google'}
+            </button>
+          </div>
+        </Secao>
+
         <Secao titulo="Como funciona o pagamento" className="bg-turq">
           <ol className="mt-8 grid gap-4 sm:grid-cols-3">
             {PASSOS.map(([t, d], i) => (
@@ -153,10 +163,6 @@ export default function App() {
               </li>
             ))}
           </ol>
-        </Secao>
-
-        <Secao titulo="Desistência e devolução">
-          <div className="mt-6 rounded-[2rem] border-2 border-ink bg-white p-6 shadow-[6px_6px_0_var(--color-ink)]"><Politica /></div>
         </Secao>
 
         <Secao titulo="Perguntas frequentes">

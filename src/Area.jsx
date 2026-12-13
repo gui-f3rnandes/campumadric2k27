@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Cadastro from './Cadastro.jsx'
 import Politica from './Politica.jsx'
+import Trilha from './Trilha.jsx'
 import { autorizacaoAberta, AUTORIZACAO_ABRE_TEXTO } from './autorizacao.js'
 import { useCliqueForaMenu } from './useFecharFora.js'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
@@ -38,7 +39,7 @@ function EscolhaIntegral({ pagando, aoEscolher }) {
   return (
     <div data-menu className="mt-3 grid gap-2">
       <p className="text-sm">O valor de cada opção já inclui a taxa da forma de pagamento.</p>
-      {[['pix', 'Pix'], ['boleto', 'Boleto'], ['cartao', 'Cartão de crédito à vista']].map(([f, r]) => (
+      {[['pix', 'Pix'], ['cartao', 'Cartão de crédito à vista']].map(([f, r]) => (
         <button key={f} disabled={pagando} onClick={() => aoEscolher(f, 1)} className={linha}>
           <span>{r}</span><span>{brl(cobrar(VALOR_PARCELAS, f).total)}</span>
         </button>
@@ -92,6 +93,7 @@ export default function Area({ sessao }) {
   const [pags, setPags] = useState([])
   const [abrir, setAbrir] = useState(null)
   const [pagando, setPagando] = useState(false)
+  const emAndamento = useRef(false) // impede dois pedidos de pagamento ao mesmo tempo (clique duplo)
   const [msg, setMsg] = useState('')
   const [arqAut, setArqAut] = useState(null)
   const [enviando, setEnviando] = useState(false)
@@ -114,6 +116,8 @@ export default function Area({ sessao }) {
   }, [])
 
   async function pagar(pagamento_id, forma, extra = {}) {
+    if (emAndamento.current) return
+    emAndamento.current = true
     setPagando(true)
     setMsg('')
     try {
@@ -131,6 +135,7 @@ export default function Area({ sessao }) {
     } catch {
       setMsg('Erro de conexão. Tente de novo.')
     }
+    emAndamento.current = false
     setPagando(false)
   }
 
@@ -235,6 +240,7 @@ export default function Area({ sessao }) {
           <Cadastro user={user} aoSalvar={carregar} />
         ) : (
           <>
+            {insc.status === 'cadastrado' && <Trilha atual={4} className="mt-6" />}
             <div data-menu className="mt-6 rounded-[2rem] border-2 border-ink bg-sol p-6">
               <p className="font-display text-2xl font-bold">Olá, {insc.nome.split(' ')[0]}!</p>
               {insc.status === 'cancelado' ? (

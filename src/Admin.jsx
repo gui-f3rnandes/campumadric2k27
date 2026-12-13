@@ -204,7 +204,7 @@ function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, 
                     {p.tipo === 'inscricao' && (
                       <label className="flex gap-2"><input type="checkbox" checked={dev.remover} onChange={campoDev('remover')} /> Remover a vaga também</label>
                     )}
-                    <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). Boleto depende de o pagador informar os dados bancários. As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
+                    <p className="text-xs">Pix e cartão voltam para o pagador (no cartão pode levar até 10 dias úteis para aparecer na fatura). As taxas do Asaas não são devolvidas à igreja. Pagamento em dinheiro: só registra a devolução.</p>
                     {dev.erro && <p role="alert" className="font-bold text-rosa">{dev.erro}</p>}
                     <div className="flex gap-2">
                       <button disabled={dev.enviando} onClick={() => confirmarDevolucao(p)} className="rounded-full bg-rosa px-3 py-1 font-bold text-white disabled:opacity-60">{dev.enviando ? 'Enviando...' : 'Confirmar devolução'}</button>

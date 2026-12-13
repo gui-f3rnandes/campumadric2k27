@@ -207,3 +207,19 @@ export async function registrarAcao(user, acao, dados = {}) {
   })
   if (error) console.error('auditoria', error)
 }
+
+// Trava curta (15 s) para não gerar duas cobranças ao mesmo tempo (clique duplo, duas abas abertas)
+export async function travar(ids) {
+  const limite = new Date(Date.now() - 15000).toISOString()
+  const { data, error } = await db.from('pagamentos').update({ gerando_em: new Date().toISOString() })
+    .in('id', ids).or(`gerando_em.is.null,gerando_em.lt.${limite}`).select('id')
+  if (error) {
+    if (['42703', 'PGRST204'].includes(error.code)) return true // coluna ainda não criada: segue sem a trava
+    throw error
+  }
+  if ((data?.length ?? 0) !== ids.length) { await soltar((data ?? []).map((r) => r.id)); return false }
+  return true
+}
+export async function soltar(ids) {
+  if (ids.length) await db.from('pagamentos').update({ gerando_em: null }).in('id', ids)
+}

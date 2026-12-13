@@ -1,7 +1,7 @@
 import { db, usuarioDoToken, registrarAcao } from './_comum.js'
 import { so, cpfOk, nomeOk, telOk, emailOk, ehMenor, idadeNoRetiro } from '../src/validacao.js'
 
-const CAMPOS = ['nome', 'cpf', 'telefone', 'nascimento', 'email', 'restricao_alimentar', 'emergencia_nome', 'emergencia_telefone',
+const CAMPOS = ['nome', 'cpf', 'telefone', 'nascimento', 'email', 'restricao_alimentar', 'alergias_alimentos', 'alergias_medicamentos', 'condicoes_medicas', 'emergencia_nome', 'emergencia_telefone',
   'responsavel_nome', 'responsavel_telefone', 'responsavel_email', 'autorizacao_arquivo']
 const OBRIGATORIOS = ['nome', 'cpf', 'telefone', 'nascimento', 'emergencia_nome', 'emergencia_telefone']
 
@@ -38,6 +38,9 @@ export default async function handler(req, res) {
     }
     for (const k of ['email', 'responsavel_email']) if (upd[k] && !emailOk(upd[k])) return erro('E-mail inválido.')
     if ('restricao_alimentar' in upd && upd.restricao_alimentar.length > 200) return erro('A restrição alimentar pode ter no máximo 200 caracteres.')
+    for (const [k, max] of [['alergias_alimentos', 300], ['alergias_medicamentos', 300], ['condicoes_medicas', 500]]) {
+      if (upd[k] && String(upd[k]).length > max) return erro(`O campo ${k} pode ter no máximo ${max} caracteres.`)
+    }
     if ('autorizacao_arquivo' in upd && !String(upd.autorizacao_arquivo).startsWith(`${id}/`)) return erro('Arquivo de autorização inválido.')
     if ('nascimento' in upd) {
       const idade = idadeNoRetiro(upd.nascimento)

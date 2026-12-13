@@ -31,6 +31,7 @@ async function todas(tabela, colunas) {
 const CAMPOS = [
   ['nome', 'Nome completo', 'text'], ['cpf', 'CPF', 'text', cpfMask], ['telefone', 'Telefone', 'tel', telMask],
   ['nascimento', 'Data de nascimento', 'date'], ['email', 'E-mail', 'email'], ['restricao_alimentar', 'Restrição alimentar', 'text'],
+  ['alergias_alimentos', 'Alergias a alimentos', 'text'], ['alergias_medicamentos', 'Alergias a medicamentos', 'text'], ['condicoes_medicas', 'Condições médicas especiais', 'text'],
   ['emergencia_nome', 'Contato de emergência: nome', 'text'], ['emergencia_telefone', 'Contato de emergência: telefone', 'tel', telMask],
 ]
 const CAMPOS_RESP = [
@@ -133,7 +134,7 @@ function Cartao({ i, pend, cont, linkZap, registrar, sessao, aoMudar, aoMsg }) {
       {painel === 'dados' && (
         <dl className="mt-3 grid gap-x-4 gap-y-1 border-t-2 border-ink pt-3 text-sm sm:grid-cols-2">
           {[['CPF', cpfMask(i.cpf)], ['Telefone', telMask(i.telefone ?? '')], ['Nascimento', `${dia(i.nascimento)} (${idadeNoRetiro(i.nascimento ?? '') ?? '?'} anos no retiro)`], ['E-mail', i.email],
-            ['Restrição alimentar', i.restricao_alimentar || 'Nenhuma'], ['Emergência', `${i.emergencia_nome ?? ''} ${telMask(i.emergencia_telefone ?? '')}`],
+            ['Restrição alimentar', i.restricao_alimentar || 'Nenhuma'], ['Alergias a alimentos', i.alergias_alimentos || 'Nenhuma'], ['Alergias a medicamentos', i.alergias_medicamentos || 'Nenhuma'], ['Condições médicas', i.condicoes_medicas || 'Nenhuma'], ['Emergência', `${i.emergencia_nome ?? ''} ${telMask(i.emergencia_telefone ?? '')}`],
             ...(i.menor_de_idade ? [['Responsável', `${i.responsavel_nome ?? ''} ${telMask(i.responsavel_telefone ?? '')}`], ['E-mail do responsável', i.responsavel_email]] : []),
           ].map(([t, v]) => <div key={t}><dt className="inline font-bold">{t}: </dt><dd className="inline">{v || '(vazio)'}</dd></div>)}
         </dl>
@@ -142,7 +143,7 @@ function Cartao({ i, pend, cont, linkZap, registrar, sessao, aoMudar, aoMsg }) {
         <div className="mt-3 grid gap-3 rounded-xl bg-sol/40 p-3 sm:grid-cols-2">
           {[...CAMPOS, ...(ehMenor(edit.dados.nascimento) ? CAMPOS_RESP : [])].map(([k, r, tipo, m]) => (
             <label key={k} className="text-sm font-bold">{r}
-              <input type={tipo} value={edit.dados[k]} onChange={setCampo(k, m)} maxLength={k === 'restricao_alimentar' ? 200 : 120} className={campoCls + ' font-normal'} />
+              <input type={tipo} value={edit.dados[k]} onChange={setCampo(k, m)} maxLength={{ restricao_alimentar: 200, alergias_alimentos: 300, alergias_medicamentos: 300, condicoes_medicas: 500 }[k] ?? 120} className={campoCls + ' font-normal'} />
             </label>
           ))}
           {ehMenor(edit.dados.nascimento) && (
@@ -224,7 +225,7 @@ export default function Cadastros({ sessao }) {
       const wb = new ExcelJS.Workbook()
       const ws = wb.addWorksheet('Inscritos')
       const colunas = [
-        ['Nome', 34], ['CPF', 16], ['Nascimento', 13], ['Idade no retiro', 10], ['Telefone', 16], ['E-mail', 30], ['Restrição alimentar', 28],
+        ['Nome', 34], ['CPF', 16], ['Nascimento', 13], ['Idade no retiro', 10], ['Telefone', 16], ['E-mail', 30], ['Restrição alimentar', 28], ['Alergias a alimentos', 28], ['Alergias a medicamentos', 28], ['Condições médicas especiais', 34],
         ['Contato de emergência', 28], ['Telefone de emergência', 17], ['Menor de idade', 10], ['Responsável', 28], ['Telefone do responsável', 17],
         ['E-mail do responsável', 30], ['Autorização enviada', 12], ['Liberado para pagar', 12], ['Situação', 16], ['Inscrição paga', 11],
         ['Parcelas pagas', 10], ['Parcelas em atraso', 11], ['Pendências do cadastro', 44], ['Cadastrado em', 14],
@@ -235,7 +236,7 @@ export default function Cadastros({ sessao }) {
         const parc = meus.filter((p) => p.tipo === 'parcela')
         ws.addRow([
           i.nome, cpfMask(i.cpf), i.nascimento ? new Date(i.nascimento + 'T12:00:00') : '', idadeNoRetiro(i.nascimento ?? '') ?? '', telMask(i.telefone ?? ''),
-          i.email ?? '', i.restricao_alimentar ?? '', i.emergencia_nome ?? '', telMask(i.emergencia_telefone ?? ''), i.menor_de_idade ? 'Sim' : 'Não',
+          i.email ?? '', i.restricao_alimentar ?? '', i.alergias_alimentos ?? '', i.alergias_medicamentos ?? '', i.condicoes_medicas ?? '', i.emergencia_nome ?? '', telMask(i.emergencia_telefone ?? ''), i.menor_de_idade ? 'Sim' : 'Não',
           i.responsavel_nome ?? '', telMask(i.responsavel_telefone ?? ''), i.responsavel_email ?? '', i.autorizacao_arquivo ? 'Sim' : 'Não',
           i.pode_pagar ? 'Sim' : 'Não', SITUACAO[i.status] ?? i.status, meus.some((p) => p.tipo === 'inscricao' && p.status === 'pago') ? 'Sim' : 'Não',
           parc.filter((p) => p.status === 'pago').length,
@@ -244,7 +245,7 @@ export default function Cadastros({ sessao }) {
         ])
       })
       ws.getColumn(3).numFmt = 'dd/mm/yyyy'
-      ws.getColumn(21).numFmt = 'dd/mm/yyyy'
+      ws.getColumn(24).numFmt = 'dd/mm/yyyy'
       ws.getRow(1).font = { bold: true }
       ws.views = [{ state: 'frozen', ySplit: 1 }]
       ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: colunas.length } }

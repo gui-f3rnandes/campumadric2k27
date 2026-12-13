@@ -5,21 +5,19 @@ export const PROMO_ATE = '2027-03-09'
 
 export const TAXAS_PROMO = {
   pix: { fixa: 1.08, pct: 0 },
-  boleto: { fixa: 1.08, pct: 0 },
   cartao: { fixa: 0.49, pct: 1.99 }, // crédito à vista
   cartao2a6: { fixa: 0.49, pct: 2.49 }, // crédito parcelado de 2 a 6x
   cartao7a12: { fixa: 0.49, pct: 2.99 }, // crédito parcelado de 7 a 12x
 }
 export const TAXAS_PADRAO = {
   pix: { fixa: 2.15, pct: 0 },
-  boleto: { fixa: 2.15, pct: 0 },
   cartao: { fixa: 0.49, pct: 2.99 },
   cartao2a6: { fixa: 0.49, pct: 3.49 },
   cartao7a12: { fixa: 0.49, pct: 3.99 },
 }
 
-export const ROTULOS = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão de crédito' }
-export const ASAAS_TIPO = { pix: 'PIX', boleto: 'BOLETO', cartao: 'CREDIT_CARD' }
+export const ROTULOS = { pix: 'Pix', cartao: 'Cartão de crédito' }
+export const ASAAS_TIPO = { pix: 'PIX', cartao: 'CREDIT_CARD' }
 export const VALOR_INSCRICAO = 50
 export const VALOR_PARCELAS = 1200 // soma das 11 parcelas (pagamento integral)
 
