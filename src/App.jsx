@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Politica from './Politica.jsx'
+import { AUTORIZACAO_ABRE_TEXTO } from './autorizacao.js'
 
 // Tudo que muda no site fica neste bloco. Edite à vontade.
 export const RETIRO = {
@@ -30,14 +31,14 @@ const DIAS = [
 ]
 
 const PASSOS = [
-  ['Entre com o Google', 'Crie sua conta e complete o cadastro. Menores de idade enviam a autorização dos responsáveis.'],
+  ['Entre com o Google', `Crie sua conta e complete o cadastro. Para menores de idade, a autorização assinada pelos responsáveis é enviada aqui no site a partir de ${AUTORIZACAO_ABRE_TEXTO}.`],
   ['Escolha como pagar', 'Pix, cartão ou presencialmente na igreja. Você acompanha o que já pagou e o que falta.'],
   ['Pague até o dia 10', 'Não há juros por atraso. Com três parcelas atrasadas, a inscrição é cancelada e a vaga passa para outra pessoa.'],
 ]
 
 const FAQ = [
   ['Posso pagar em dinheiro?', 'Pode. Fale com o tesoureiro na igreja e ele registra o seu pagamento no sistema.'],
-  ['Menores de idade podem ir?', 'Podem, com a autorização dos responsáveis.'],
+  ['Menores de idade podem ir?', `Podem. É só informar um responsável no cadastro. A autorização assinada por ele é enviada aqui no site a partir de ${AUTORIZACAO_ABRE_TEXTO}, dois meses antes do retiro.`],
   ['Preciso desistir. E agora?', 'Procure a liderança para conversar sobre o seu caso.'],
 ]
 

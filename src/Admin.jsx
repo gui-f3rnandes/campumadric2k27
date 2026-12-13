@@ -5,6 +5,7 @@ import Cadastros, { MODELO } from './Cadastros.jsx'
 import Historico from './Historico.jsx'
 import { VALOR_INSCRICAO } from './taxas.js'
 import { Icone, BotaoIcone } from './Icones.jsx'
+import { autorizacaoAberta } from './autorizacao.js'
 import { useCliqueFora } from './useFecharFora.js'
 
 const brl = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -71,13 +72,13 @@ function Cartao({ i, meus, atrasadas, quit, devolvido, contatos, papel, chamar, 
 
   const atrasos = atrasadas.length
   const problemas = meus.filter((p) => p.erro_pagamento).length
-  const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
+  const semDoc = autorizacaoAberta() && i.menor_de_idade && !i.autorizacao_arquivo
   const cobrancas = contatos.filter((c) => c.inscrito_id === i.id && c.tipo === 'parcela').sort((a, b) => b.criado_em.localeCompare(a.criado_em))
   const cancelado = i.status === 'cancelado'
   const temCobranca = !cancelado && (atrasos > 0 || semDoc)
   const linha = [
     ROTULO[i.status] + (cancelado && i.motivo_cancelamento ? ` (${i.motivo_cancelamento})` : ''),
-    i.menor_de_idade ? (i.pode_pagar ? 'menor liberado' : i.autorizacao_arquivo ? 'menor aguardando liberação' : 'menor sem autorização enviada') : null,
+    i.menor_de_idade ? (!i.pode_pagar ? 'menor aguardando liberação' : i.autorizacao_arquivo ? 'menor, autorização enviada' : semDoc ? 'menor sem autorização enviada' : 'menor de idade') : null,
     quit ? `quitou tudo de uma vez (${quit.forma}${quit.parcelas_cartao ? ` em ${quit.parcelas_cartao}x` : ''})` : null,
     devolvido ? 'pagamento integral devolvido' : null,
   ].filter(Boolean).join(', ')

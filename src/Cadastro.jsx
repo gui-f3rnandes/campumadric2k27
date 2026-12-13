@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { supabase } from './supabase'
 import { RETIRO } from './App.jsx'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
+import { autorizacaoAberta, AUTORIZACAO_ABRE_TEXTO } from './autorizacao.js'
 
 const so = (s) => s.replace(/\D/g, '')
 const cpfMask = (v) =>
@@ -102,15 +103,19 @@ export default function Cadastro({ user, aoSalvar }) {
       <Campo rotulo="Contato de emergência: telefone" type="tel" placeholder="(19) 91234-5678" value={f.emergencia_telefone} onChange={set('emergencia_telefone', telMask)} required />
       {menor && (
         <div className="grid gap-4 rounded-xl bg-sol/40 p-4">
-          <p className="font-bold">Você será menor de idade no retiro. Precisamos de um responsável e da autorização assinada. Você poderá pagar assim que um administrador conferir e liberar.</p>
+          <p className="font-bold">Você será menor de idade no retiro. Informe um responsável. Você já pode se inscrever e pagar normalmente.</p>
           <Campo rotulo="Nome do responsável" value={f.responsavel_nome} onChange={set('responsavel_nome')} maxLength={100} />
           <Campo rotulo="Telefone do responsável" type="tel" placeholder="(19) 91234-5678" value={f.responsavel_telefone} onChange={set('responsavel_telefone', telMask)} />
           <Campo rotulo="E-mail do responsável" type="email" value={f.responsavel_email} onChange={set('responsavel_email')} maxLength={120} />
-          <div className="grid gap-2">
-            <span className="font-bold">Autorização assinada (PDF, JPG ou PNG, até 5 MB)</span>
-            <Arquivo arquivo={arq} aoEscolher={setArq} />
-            <small>Você pode enviar agora ou depois, na sua área de inscrição.</small>
-          </div>
+          {autorizacaoAberta() ? (
+            <div className="grid gap-2">
+              <span className="font-bold">Autorização assinada (PDF, JPG ou PNG, até 5 MB)</span>
+              <Arquivo arquivo={arq} aoEscolher={setArq} />
+              <small>Você pode enviar agora ou depois, na sua área de inscrição.</small>
+            </div>
+          ) : (
+            <p className="text-sm">A autorização assinada pelo responsável será pedida a partir de {AUTORIZACAO_ABRE_TEXTO}, aqui no site. Por enquanto, não precisa enviar nada.</p>
+          )}
         </div>
       )}
       <label className="flex gap-2">

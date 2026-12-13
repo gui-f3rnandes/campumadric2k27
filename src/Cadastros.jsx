@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
 import { Icone, BotaoIcone } from './Icones.jsx'
+import { autorizacaoAberta } from './autorizacao.js'
 import { useCliqueFora } from './useFecharFora.js'
 import { so, cpfMask, telMask, pendencias, idadeNoRetiro, ehMenor } from './validacao.js'
 
@@ -45,7 +46,7 @@ function Cartao({ i, pend, cont, linkZap, registrar, sessao, aoMudar, aoMsg }) {
   const ref = useRef(null)
   const [painel, setPainel] = useState(null) // 'dados' | 'editar' | 'pend' | 'zap'
   const [edit, setEdit] = useState(null)
-  const semDoc = i.menor_de_idade && !i.autorizacao_arquivo
+  const semDoc = autorizacaoAberta() && i.menor_de_idade && !i.autorizacao_arquivo
   const sujo = !!edit && (!!edit.arq || Object.keys(edit.dados).some((k) => edit.dados[k] !== edit.orig[k]))
   const alternar = (nome) => setPainel(painel === nome ? null : nome)
 
@@ -197,11 +198,11 @@ export default function Cadastros({ sessao }) {
   const visiveis = linhas.filter(({ i, pend }) => {
     if (filtro === 'pendencias' && !pend.length) return false
     if (filtro === 'completos' && pend.length) return false
-    if (filtro === 'sem-autorizacao' && !(i.menor_de_idade && !i.autorizacao_arquivo)) return false
+    if (filtro === 'sem-autorizacao' && !(autorizacaoAberta() && i.menor_de_idade && !i.autorizacao_arquivo)) return false
     return !termo || normalizar(`${i.nome} ${i.email ?? ''}`).includes(termo) || (numeros && `${i.cpf}${i.telefone}`.includes(numeros))
   })
   const comPend = linhas.filter((l) => l.pend.length).length
-  const semAut = linhas.filter(({ i }) => i.menor_de_idade && !i.autorizacao_arquivo).length
+  const semAut = linhas.filter(({ i }) => autorizacaoAberta() && i.menor_de_idade && !i.autorizacao_arquivo).length
   const FILTROS = [['todos', 'Todos', linhas.length], ['pendencias', 'Com pendências', comPend], ['completos', 'Completos', linhas.length - comPend], ['sem-autorizacao', 'Sem autorização', semAut]]
 
   const contatosDe = (id) => contatos.filter((c) => c.inscrito_id === id && c.tipo === 'autorizacao').sort((a, b) => b.criado_em.localeCompare(a.criado_em))

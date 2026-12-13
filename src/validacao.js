@@ -1,4 +1,5 @@
-// Regras de validação usadas pelo painel e pelo servidor (arquivo sem dependências)
+// Regras de validação usadas pelo painel e pelo servidor
+import { autorizacaoAberta } from './autorizacao.js'
 export const so = (s = '') => String(s).replace(/\D/g, '')
 
 export const cpfMask = (v = '') =>
@@ -45,7 +46,7 @@ export function pendencias(i, repetidos = new Set()) {
     if (!nomeOk(i.responsavel_nome ?? '')) p.push('Responsável sem nome completo')
     if (!telOk(i.responsavel_telefone ?? '')) p.push('Telefone do responsável inválido')
     if (!emailOk(i.responsavel_email ?? '')) p.push('E-mail do responsável ausente')
-    if (!i.autorizacao_arquivo) p.push('Autorização não enviada')
+    if (autorizacaoAberta() && !i.autorizacao_arquivo) p.push('Autorização não enviada')
   }
   return p
 }

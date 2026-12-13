@@ -61,3 +61,6 @@ Rode `supabase/09_cadastros.sql`, depois `npm install` (nova dependência: excel
 ## Etapa 10: inscrição tardia, baixa da inscrição, histórico e política de desistência
 Rode `supabase/10_auditoria.sql`. Edite `src/politica.js` (revise o texto com a liderança e preencha o contato).
 As parcelas agora são geradas conforme o mês em que a inscrição é paga: R$ 1.200 divididos entre os meses que faltam até novembro.
+
+## Etapa 11: autorização dos pais só a partir de 12/09/2027
+Rode `supabase/11_autorizacao_depois.sql`. A data fica em `src/autorizacao.js`. Para testar antes, defina `VITE_AUTORIZACAO_ABRE_EM` (ex.: 2026-01-01) na Vercel e remova em produção.

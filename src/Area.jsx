@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import Cadastro from './Cadastro.jsx'
 import Politica from './Politica.jsx'
+import { autorizacaoAberta, AUTORIZACAO_ABRE_TEXTO } from './autorizacao.js'
 import { useCliqueForaMenu } from './useFecharFora.js'
 import Arquivo, { arquivoErro, enviarAutorizacao } from './Arquivo.jsx'
 import { ROTULOS, VALOR_INSCRICAO, VALOR_PARCELAS, cobrar } from './taxas.js'
@@ -17,7 +18,7 @@ const botao = 'rounded-full bg-rosa px-4 py-2 font-bold text-white shadow-[0_4px
 
 function Escolha({ valor, pagando, aoEscolher }) {
   return (
-    <div className="mt-3 grid w-full gap-2">
+    <div data-menu className="mt-3 grid w-full gap-2">
       <p className="text-sm">Escolha como pagar. O valor de cada opção já inclui a taxa da forma de pagamento.</p>
       {Object.entries(ROTULOS).map(([forma, rotulo]) => (
         <button key={forma} disabled={pagando} onClick={() => aoEscolher(forma)}
@@ -35,7 +36,7 @@ function EscolhaIntegral({ pagando, aoEscolher }) {
   const { total } = cobrar(VALOR_PARCELAS, 'cartao', n)
   const linha = 'flex justify-between rounded-xl border-2 border-ink bg-white px-4 py-2 text-left font-bold text-ink disabled:opacity-60'
   return (
-    <div className="mt-3 grid gap-2">
+    <div data-menu className="mt-3 grid gap-2">
       <p className="text-sm">O valor de cada opção já inclui a taxa da forma de pagamento.</p>
       {[['pix', 'Pix'], ['boleto', 'Boleto'], ['cartao', 'Cartão de crédito à vista']].map(([f, r]) => (
         <button key={f} disabled={pagando} onClick={() => aoEscolher(f, 1)} className={linha}>
@@ -234,22 +235,14 @@ export default function Area({ sessao }) {
           <Cadastro user={user} aoSalvar={carregar} />
         ) : (
           <>
-            <div className="mt-6 rounded-[2rem] border-2 border-ink bg-sol p-6">
+            <div data-menu className="mt-6 rounded-[2rem] border-2 border-ink bg-sol p-6">
               <p className="font-display text-2xl font-bold">Olá, {insc.nome.split(' ')[0]}!</p>
               {insc.status === 'cancelado' ? (
                 <p className="mt-2">Sua inscrição foi cancelada{insc.motivo_cancelamento ? ` (${insc.motivo_cancelamento})` : ''}. Se precisar de ajuda, fale com a liderança.</p>
               ) : insc.status === 'vaga_garantida' ? (
                 <p className="mt-2">Sua vaga está garantida. Abaixo estão as suas parcelas.</p>
               ) : !insc.pode_pagar ? (
-                insc.autorizacao_arquivo ? (
-                  <p className="mt-2">Cadastro recebido e autorização enviada. Aguarde a liberação de um administrador para pagar a inscrição.</p>
-                ) : (
-                  <div className="mt-2 grid gap-3">
-                    <p>Cadastro recebido. Como você é menor de idade, falta enviar a <b>autorização assinada pelos seus responsáveis</b>. Depois que um administrador conferir, o botão de pagamento aparece aqui.</p>
-                    <Arquivo arquivo={arqAut} aoEscolher={setArqAut} />
-                    <div><button onClick={enviarAut} disabled={enviando} className={botao}>{enviando ? 'Enviando...' : 'Enviar autorização'}</button></div>
-                  </div>
-                )
+                <p className="mt-2">Cadastro recebido. Aguarde a liberação de um administrador para pagar a inscrição.</p>
               ) : (
                 <>
                   <p className="mt-2">Cadastro recebido. Falta pagar a taxa de inscrição de {brl(VALOR_INSCRICAO)} para garantir a sua vaga.</p>
@@ -262,6 +255,22 @@ export default function Area({ sessao }) {
               {erroInscricao && insc.status === 'cadastrado' && <p role="alert" className="mt-3 font-bold text-rosa">{erroInscricao}</p>}
               {msg && <p role="alert" className="mt-3 font-bold text-rosa">{msg}</p>}
             </div>
+            {insc.menor_de_idade && insc.status !== 'cancelado' && (
+              insc.autorizacao_arquivo ? (
+                <p className="mt-4 rounded-2xl border-2 border-ink bg-turq p-4 font-bold">Autorização dos responsáveis enviada. Obrigado!</p>
+              ) : autorizacaoAberta() ? (
+                <section className="mt-4 rounded-[2rem] border-2 border-ink bg-white p-5 shadow-[6px_6px_0_var(--color-ink)]">
+                  <h2 className="font-display text-xl font-bold">Falta a autorização dos responsáveis</h2>
+                  <p className="mt-1 text-sm">Peça para o responsável assinar o documento de autorização entregue pela liderança e envie aqui a foto ou o PDF (PDF, JPG ou PNG, até 5 MB).</p>
+                  <div className="mt-3 grid gap-3">
+                    <Arquivo arquivo={arqAut} aoEscolher={setArqAut} />
+                    <div><button onClick={enviarAut} disabled={enviando} className={botao}>{enviando ? 'Enviando...' : 'Enviar autorização'}</button></div>
+                  </div>
+                </section>
+              ) : (
+                <p className="mt-4 text-sm">A autorização assinada pelos seus responsáveis será pedida a partir de {AUTORIZACAO_ABRE_TEXTO}, aqui no site. Você não precisa fazer nada por enquanto.</p>
+              )
+            )}
             {insc.status === 'vaga_garantida' && (
               <>
               {integralPaga && (

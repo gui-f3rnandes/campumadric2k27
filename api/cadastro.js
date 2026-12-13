@@ -44,8 +44,7 @@ export default async function handler(req, res) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(upd.nascimento) || idade === null || idade < 10 || idade > 100) return erro('Data de nascimento inválida.')
       const menor = ehMenor(upd.nascimento)
       upd.menor_de_idade = menor
-      if (!menor) upd.pode_pagar = true // virou maior de idade: não precisa de liberação
-      else if (!atual.menor_de_idade && atual.status === 'cadastrado') upd.pode_pagar = false // passou a ser menor: precisa de liberação
+      upd.pode_pagar = true // menores também pagam normalmente: a autorização dos pais só é pedida perto do retiro
     }
     for (const k of Object.keys(upd)) if (upd[k] === '') upd[k] = null
     if ('autorizacao_arquivo' in upd) upd.autorizacao_responsavel = !!upd.autorizacao_arquivo
