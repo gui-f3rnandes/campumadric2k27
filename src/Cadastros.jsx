@@ -190,7 +190,7 @@ export default function Cadastros({ sessao }) {
 
   const repetidos = useMemo(() => {
     const c = {}
-    ;(lista ?? []).forEach((i) => { c[i.cpf] = (c[i.cpf] ?? 0) + 1 })
+    ;(lista ?? []).filter((i) => i.status !== 'cancelado').forEach((i) => { c[i.cpf] = (c[i.cpf] ?? 0) + 1 })
     return new Set(Object.keys(c).filter((k) => c[k] > 1))
   }, [lista])
   const linhas = useMemo(() => (lista ?? []).map((i) => ({ i, pend: pendencias(i, repetidos) })), [lista, repetidos])

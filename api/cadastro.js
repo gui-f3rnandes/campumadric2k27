@@ -28,8 +28,8 @@ export default async function handler(req, res) {
     if ('cpf' in upd) {
       upd.cpf = so(upd.cpf)
       if (!cpfOk(upd.cpf)) return erro('CPF inválido.')
-      const { data: igual } = await db.from('inscritos').select('id').eq('cpf', upd.cpf).neq('id', id).limit(1)
-      if (igual?.length) return erro('Já existe outro cadastro com este CPF.', 409)
+      const { data: igual } = await db.from('inscritos').select('id').eq('cpf', upd.cpf).neq('id', id).neq('status', 'cancelado').limit(1)
+      if (igual?.length) return erro('Já existe outra inscrição ativa com este CPF.', 409)
     }
     for (const k of ['telefone', 'emergencia_telefone', 'responsavel_telefone']) {
       if (!(k in upd)) continue

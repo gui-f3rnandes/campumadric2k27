@@ -16,6 +16,8 @@ function Campo({ rotulo, dica, area, ...p }) {
   )
 }
 
+const CPF_REPETIDO = 'Já existe uma inscrição ativa com este CPF. Se ela é sua, entre com a conta Google que você usou antes. Se acha que é um engano, fale com a liderança.'
+
 const VAZIO = {
   nome: '', cpf: '', telefone: '', nascimento: '', responsavel_nome: '', responsavel_telefone: '', responsavel_email: '',
   alergias_alimentos: '', restricao_alimentar: '', alergias_medicamentos: '', condicoes_medicas: '',
@@ -30,6 +32,7 @@ export default function Cadastro({ user, aoSalvar }) {
   const [aceite, setAceite] = useState(false)
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [verificando, setVerificando] = useState(false)
   const titulo = useRef(null)
   const primeira = useRef(true)
   const set = (k, mascara) => (e) => setF({ ...f, [k]: mascara ? mascara(e.target.value) : e.target.value })
@@ -65,11 +68,16 @@ export default function Cadastro({ user, aoSalvar }) {
     return ''
   }
 
-  function continuar(e) {
+  async function continuar(e) {
     e.preventDefault()
     const msg = validarDados()
     setErro(msg)
-    if (!msg) setPasso(3)
+    if (msg) return
+    setVerificando(true)
+    const { data: emUso, error } = await supabase.rpc('cpf_em_uso', { p_cpf: so(f.cpf) })
+    setVerificando(false)
+    if (!error && emUso) return setErro(CPF_REPETIDO) // se a consulta falhar, a trava do banco ainda barra ao salvar
+    setPasso(3)
   }
   async function enviar(e) {
     e.preventDefault()
@@ -94,6 +102,10 @@ export default function Cadastro({ user, aoSalvar }) {
       responsavel_email: menor ? f.responsavel_email.trim() : null,
     })
     setSalvando(false)
+    if (error?.code === '23505') {
+      if (/cpf/i.test(error.message)) { setPasso(2); return setErro(CPF_REPETIDO) }
+      return setErro('Seu cadastro já foi salvo. Atualize a página.')
+    }
     if (error) return setErro('Não foi possível salvar: ' + error.message)
     aoSalvar()
   }
@@ -127,7 +139,7 @@ export default function Cadastro({ user, aoSalvar }) {
             </div>
           )}
           {erro && <p role="alert" className="font-bold text-rosa">{erro}</p>}
-          <div><button className={botaoPrincipal}>Continuar</button></div>
+          <div><button disabled={verificando} className={botaoPrincipal}>{verificando ? 'Verificando...' : 'Continuar'}</button></div>
         </form>
       ) : (
         <form onSubmit={enviar} className="grid gap-4" noValidate>

@@ -68,3 +68,6 @@ Rode `supabase/11_autorizacao_depois.sql`. A data fica em `src/autorizacao.js`. 
 ## Etapa 12: cadastro em etapas, saúde e emergência, sem boleto, sem cobrança duplicada
 Rode `supabase/12_saude_e_pagamentos.sql` ANTES de publicar (o cadastro novo grava as colunas de saúde).
 Se o índice único der erro de duplicidade, há linhas repetidas de testes antigos em `pagamentos` (inscrição ou integral repetidos).
+
+## Etapa 13: CPF único
+Rode `supabase/13_cpf_unico.sql` em dois passos (a consulta de conferência primeiro). Um CPF só pode ter uma inscrição ativa.
