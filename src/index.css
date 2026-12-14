@@ -39,3 +39,34 @@ body { font-family: var(--font-sans); background: var(--color-lilas); color: var
 @media (prefers-reduced-motion: reduce) {
   .atraso-pulsa { animation: none; box-shadow: 0 0 30px 6px rgba(239, 68, 68, .35), 6px 6px 0 var(--color-ink) }
 }
+
+/* Interação com o mouse em todos os botões e itens clicáveis.
+   Fica na camada base: qualquer hover:... escrito num botão específico continua mandando. */
+@layer base {
+  button, [role="button"], summary, select, label:has(> input[type="file"]),
+  input[type="checkbox"], input[type="radio"], label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
+    cursor: pointer;
+  }
+  button:disabled, select:disabled, input:disabled { cursor: not-allowed }
+
+  button, a[href][class*="rounded"], summary, label:has(> input[type="file"]) {
+    transition: translate .15s ease, filter .15s ease, background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease;
+  }
+  /* botões com formato de botão (arredondados ou com borda): sobem um pouco e mudam de tom */
+  button[class*="rounded"]:not(:disabled):hover, a[href][class*="rounded"]:hover, label:has(> input[type="file"]):hover {
+    translate: 0 -2px;
+    filter: brightness(.93) saturate(1.15);
+  }
+  button[class*="rounded"]:not(:disabled):active, a[href][class*="rounded"]:active {
+    translate: 0 1px;
+    filter: brightness(.88) saturate(1.15);
+  }
+  /* botões sem formato (links de texto, itens de lista): só mudam de tom */
+  button:not([class*="rounded"]):not(:disabled):hover { opacity: .7 }
+  summary:hover { filter: brightness(.8) }
+  select:not(:disabled):hover { filter: brightness(.95) }
+}
+@media (prefers-reduced-motion: reduce) {
+  button, a[href], summary, label { transition: none !important }
+  button[class*="rounded"]:hover, a[href][class*="rounded"]:hover { translate: none }
+}
