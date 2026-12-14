@@ -3,7 +3,7 @@ import { VALOR_INSCRICAO } from '../src/taxas.js'
 
 const CONFIRMADOS = ['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH']
 
-// Baixa manual (dinheiro na igreja). Administradores e tesoureiro.
+// Baixa manual (dinheiro na igreja). Só administradores.
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
   try {

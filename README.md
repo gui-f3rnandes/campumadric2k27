@@ -71,3 +71,6 @@ Se o índice único der erro de duplicidade, há linhas repetidas de testes anti
 
 ## Etapa 13: CPF único
 Rode `supabase/13_cpf_unico.sql` em dois passos (a consulta de conferência primeiro). Um CPF só pode ter uma inscrição ativa.
+
+## Etapa 14: só administrador
+Rode `supabase/14_so_administrador.sql`. O papel "tesoureiro" deixa de existir: quem já era tesoureiro vira `admin` e passa a ver tudo no painel. Para dar acesso a mais alguém, a pessoa entra no site com o Google uma vez e você roda `insert into public.admins (user_id) select id from auth.users where email = 'EMAIL@gmail.com';`.

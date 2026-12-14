@@ -1,6 +1,6 @@
 import { db, asaas, usuarioDoToken, removerVaga, marcarEstorno, registrarAcao } from './_comum.js'
 
-// Devolução de dinheiro (inscrição ou parcelas). Administradores e tesoureiro.
+// Devolução de dinheiro (inscrição ou parcelas). Só administradores.
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
   try {

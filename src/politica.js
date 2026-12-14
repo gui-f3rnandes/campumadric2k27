@@ -1,7 +1,7 @@
 // Política de desistência e devolução, exibida na página inicial e na área do inscrito.
 // REVISE COM A LIDERANÇA antes de publicar e preencha o contato abaixo.
 export const CONTATO = {
-  whatsapp: '19981745241', // só números, com DDD. Exemplo: '19999999999'
+  whatsapp: '', // só números, com DDD. Exemplo: '19999999999'
   email: '',
 }
 
