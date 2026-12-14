@@ -73,9 +73,9 @@ function Countdown() {
   )
 }
 
-function Secao({ titulo, children, className = '' }) {
+function Secao({ titulo, id, children, className = '' }) {
   return (
-    <section className={`px-5 py-16 ${className}`}>
+    <section id={id} className={`scroll-mt-16 px-5 py-16 ${className}`}>
       <div className="mx-auto max-w-4xl">
         <h2 className="font-display text-4xl font-extrabold sm:text-5xl">{titulo}</h2>
         {children}
@@ -127,7 +127,7 @@ export default function App({ sessao, entrar, abrirArea }) {
           </div>
         </Secao>
 
-        <Secao titulo="Programação" className="bg-white">
+        <Secao id="programacao" titulo="Programação" className="bg-white">
           <ul className="mt-8 grid gap-4">
             {DIAS.map(([dia, txt]) => (
               <li key={dia}>
@@ -141,7 +141,7 @@ export default function App({ sessao, entrar, abrirArea }) {
           <p className="mt-4 text-sm">A programação completa e os palestrantes serão divulgados em breve.</p>
         </Secao>
 
-        <Secao titulo="Como se inscrever">
+        <Secao id="inscricao" titulo="Como se inscrever">
           <div className="mt-8 rounded-[2rem] border-2 border-ink bg-white p-6 shadow-[6px_6px_0_var(--color-ink)]">
             {!sessao && <Trilha atual={1} />}
             <p className={sessao ? '' : 'mt-6'}>São 4 etapas rápidas: entrar com o Google, preencher seus dados, informar saúde e contato de emergência e pagar a taxa de inscrição de R$ {VALOR_INSCRICAO}.</p>
@@ -151,7 +151,7 @@ export default function App({ sessao, entrar, abrirArea }) {
           </div>
         </Secao>
 
-        <Secao titulo="Como funciona o pagamento" className="bg-turq">
+        <Secao id="pagamento" titulo="Como funciona o pagamento" className="bg-turq">
           <ol className="mt-8 grid gap-4 sm:grid-cols-3">
             {PASSOS.map(([t, d], i) => (
               <li key={t}>
@@ -165,7 +165,7 @@ export default function App({ sessao, entrar, abrirArea }) {
           </ol>
         </Secao>
 
-        <Secao titulo="Perguntas frequentes">
+        <Secao id="duvidas" titulo="Perguntas frequentes">
           <div className="mt-8 grid gap-3">
             {FAQ.map(([p, r]) => (
               <details key={p} className="rounded-2xl border-2 border-ink bg-white p-4 open:bg-sol/40">
@@ -176,11 +176,6 @@ export default function App({ sessao, entrar, abrirArea }) {
           </div>
         </Secao>
       </main>
-
-      <footer className="bg-ink px-5 py-10 text-center text-white">
-        <p className="font-display text-xl font-bold">{RETIRO.nome}</p>
-        <p className="mt-1 text-sm text-white/80">Dúvidas? Fale com a liderança do grupo de jovens.</p>
-      </footer>
     </>
   )
 }
